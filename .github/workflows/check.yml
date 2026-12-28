@@ -44,5 +44,5 @@ jobs:
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add -f output/
+          git add -f output/base64.txt output/all.yaml output/mihomo.yaml
           git diff --quiet && git diff --staged --quiet || (git commit -m "chore: 自动更新清洗后的订阅节点" && git push)
