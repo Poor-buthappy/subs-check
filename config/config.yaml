@@ -37,7 +37,7 @@ speed-concurrent: 8
 media-concurrent: 100
 
 # 超时时间(毫秒)(节点的最大延迟)，主要影响测活任务
-timeout: 2000
+timeout: 1500
 
 # 并发线程数，用于未设置测活、测速、媒体解锁检测时，自动计算并发数的基准
 # 主要影响获取订阅任务，超过100会设置为100
@@ -59,7 +59,7 @@ keep-success-proxies: true
 # 注意: 节点可能被测速测死(暂时或永久), 经过多次测试, 不用怀疑!
 # 强烈建议设置较低的 min-speed, 强烈建议保留 download-timeout 和 download-mb
 # 最低测速结果舍弃(KB/s)
-min-speed: 128
+min-speed: 512
 # 下载测试时间(s)(与下载链接大小相关，默认最大测试10s)
 download-timeout: 10
 # 单节点测速下载数据大小(MB)限制，0为不限
