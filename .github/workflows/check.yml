@@ -24,14 +24,14 @@ jobs:
           tar -xzf subs-check.tar.gz subs-check
           chmod +x subs-check
 
-      - name: 运行测速与去重清洗
+           - name: 运行测速与去重清洗
         run: |
-          timeout 1800 ./subs-check -f config/config.yaml || true
+          timeout 300 ./subs-check -f config/config.yaml || true
           rm -f subs-check subs-check.tar.gz
 
       - name: 提交最新有效节点
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add -A
+          git add -f output/
           git diff --quiet && git diff --staged --quiet || (git commit -m "chore: 自动更新清洗后的订阅节点" && git push)
