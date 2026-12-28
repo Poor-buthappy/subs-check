@@ -37,7 +37,7 @@ speed-concurrent: 8
 media-concurrent: 100
 
 # 超时时间(毫秒)(节点的最大延迟)，主要影响测活任务
-timeout: 6000
+timeout: 2000
 
 # 并发线程数，用于未设置测活、测速、媒体解锁检测时，自动计算并发数的基准
 # 主要影响获取订阅任务，超过100会设置为100
@@ -46,7 +46,7 @@ concurrent: 20
 # 保存几个成功的节点，为0代表不限制
 # 如果你的并发数量超过这个参数，那么成功的结果可能会大于这个数值
 # success-limit <= success <= success-limit+concurrent
-success-limit: 200
+success-limit: 2000
 
 # 此选项将保存并加载 {上次检测成功的节点} 和 {历次检测成功的节点}
 # 如果为true，则保留之前测试成功的节点
@@ -194,9 +194,12 @@ node-prefix: ""
 
 # 只测试指定协议的节点
 node-type:
-  # - ss
-  # - vmess
-  # - vless
+  - vless
+  - vmess
+  - hysteria2
+  - tuic
+  - trojan
+  - anytls
 
 # 是否丢弃无法访问 cloudflare 的节点(可正常访问Google等,默认保留,修改会导致可用节点急剧减少,且有大概率误杀)
 # true: 丢弃
