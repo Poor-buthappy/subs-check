@@ -11,6 +11,7 @@ permissions:
 jobs:
   run-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: 拉取仓库配置
         uses: actions/checkout@v4
