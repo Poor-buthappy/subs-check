@@ -42,7 +42,8 @@ jobs:
 
       - name: 提交最新有效节点
         run: |
+          base64 -d output/base64.txt | grep "://" | sort -s -t: -k1,1 > all.txt
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add -f output/base64.txt output/all.yaml output/mihomo.yaml
+          git add -f all.txt
           git diff --quiet && git diff --staged --quiet || (git commit -m "chore: 自动更新清洗后的订阅节点" && git push)
