@@ -91,11 +91,11 @@ threshold: 0.75
 # 支持启动时检查更新及定时更新任务,无缝升级新版本
 # 支持apprise API通知渠道
 # true: 自动更新; false: 不更新(默认启动时检测更新)
-update: false
+update: true
 # 启动时检查更新版本
 update-on-startup: true
 # 是否启用定时检查更新，默认关闭，仅在启动时进行一次检查
-enable-cron-check: false
+enable-cron-check: true
 # 定时检查更新
 # "0 0,9,21 * * *" 默认每天9点,21点检查更新
 cron-check-update: "0 9,21 * * *"
@@ -368,13 +368,6 @@ sub-urls-remote:
   # - "https://raw.githubusercontent.com/beck-8/sub-urls/main/%E5%B0%8F%E8%80%8C%E7%BE%8E.txt"
   # - "http://localhost:8199/more/extra.txt"
   - "https://raw.githubusercontent.com/sinspired/airport/main/subs/merged/col.txt"
-  - "https://raw.githubusercontent.com/sinspired/airport/main/subs/merged/cm.txt"
-  - "https://raw.githubusercontent.com/sinspired/airport/main/subs/merged/scan.txt"
-  - "https://raw.githubusercontent.com/liketolivefree/kobabi/main/clash_mt_ir_prov_l.yaml"
-  - "https://raw.githubusercontent.com/liketolivefree/kobabi/main/clash_mt_ir_prov_l2.yaml"
-  - "https://raw.githubusercontent.com/liketolivefree/kobabi/main/clash_mt_ir_prov_f.yaml"
-  - "https://raw.githubusercontent.com/liketolivefree/kobabi/main/clash_mt_ir_prov_f2.yaml"
-  - "https://raw.githubusercontent.com/liketolivefree/kobabi/main/clash_mt_ir_prov_spr.yaml"
 
 # 订阅地址 支持 clash/mihomo/v2ray/base64 格式的订阅链接
 # 如果用户想明确使用clash类型，那可以在支持的订阅链接结尾加上 &flag=clash.meta
@@ -412,7 +405,6 @@ sub-urls:
   - "https://raw.githubusercontent.com/go4sharing/sub/main/sub.yaml"
   - "https://raw.githubusercontent.com/actionsfz/v2ray/master/all.yaml"
   - "https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub"
-  - "https://raw.githubusercontent.com/aiboboxx/v2rayfree/main/v2"
   - "https://raw.githubusercontent.com/acymz/AutoVPN/main/data/V2.txt"
   - "https://raw.githubusercontent.com/xiaoji235/airport-free/main/v2ray.txt"
   - "https://raw.githubusercontent.com/ts-sf/fly/main/clash"
@@ -420,5 +412,3 @@ sub-urls:
   - "https://raw.githubusercontent.com/NiceVPN123/NiceVPN/main/Clash.yaml"
   - "https://raw.githubusercontent.com/ALIILAPRO/v2rayNG-Config/main/sub.txt"
   - "https://raw.githubusercontent.com/PangTouY00/Auto_proxy/main/Long_term_subscription_num"
-  - "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge_yaml.yml"
-  - "https://raw.githubusercontent.com/Misaka-blog/chromego_merge/main/sub/merged_proxies_new.yaml"
