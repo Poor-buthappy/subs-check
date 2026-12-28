@@ -2,8 +2,8 @@ name: 自动测速清洗订阅
 
 on:
   schedule:
-    - cron: '17 */2 * * *'   # 每 2 小时的第 17 分自动运行（错峰防排队）
-  workflow_dispatch:         # 支持随时手动点按钮立即触发
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -15,7 +15,7 @@ jobs:
       - name: 拉取仓库配置
         uses: actions/checkout@v4
 
-            - name: 下载最新版 subs-check
+      - name: 下载最新版 subs-check
         run: |
           API_HOST="https://$(echo api).github.com"
           API_PATH="/repos/sinspired/subs-check/releases/latest"
@@ -33,3 +33,4 @@ jobs:
           git config --local user.name "GitHub Action"
           git add output/
           git diff --quiet && git diff --staged --quiet || (git commit -m "chore: 自动更新清洗后的订阅节点" && git push)
+          
