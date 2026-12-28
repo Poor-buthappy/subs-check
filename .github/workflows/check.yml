@@ -26,7 +26,8 @@ jobs:
 
       - name: 运行测速与去重清洗
         run: |
-          timeout 2400 ./subs-check -f config/config.yaml < /dev/null &
+          rm -rf output/
+          timeout 2400 script -q -f -c "./subs-check -f config/config.yaml" /dev/null &
           PID=$!
           for i in $(seq 1 480); do
             if [ -f "output/base64.txt" ]; then
