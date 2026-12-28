@@ -26,7 +26,18 @@ jobs:
 
       - name: 运行测速与去重清洗
         run: |
-          timeout 300 ./subs-check -f config/config.yaml || true
+          rm -rf output/
+          timeout 300 ./subs-check -f config/config.yaml &
+          PID=$!
+          for i in $(seq 1 60); do
+            if [ -f "output/base64.txt" ]; then
+              sleep 3
+              kill $PID 2>/dev/null || true
+              break
+            fi
+            sleep 5
+          done
+          wait $PID 2>/dev/null || true
           rm -f subs-check subs-check.tar.gz
 
       - name: 提交最新有效节点
