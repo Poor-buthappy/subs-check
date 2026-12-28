@@ -26,10 +26,9 @@ jobs:
 
       - name: 运行测速与去重清洗
         run: |
-          rm -rf output/
-          timeout 300 ./subs-check -f config/config.yaml &
+          timeout 2400 ./subs-check -f config/config.yaml &
           PID=$!
-          for i in $(seq 1 60); do
+          for i in $(seq 1 480); do
             if [ -f "output/base64.txt" ]; then
               sleep 3
               kill $PID 2>/dev/null || true
@@ -38,12 +37,14 @@ jobs:
             sleep 5
           done
           wait $PID 2>/dev/null || true
-          rm -f subs-check subs-check.tar.gz
 
-      - name: 提交最新有效节点
+      - name: 生成 All.txt 并提交更新
         run: |
-          base64 -d output/base64.txt | grep "://" | sort -s -t: -k1,1 > all.txt
+          if [ -f "output/base64.txt" ]; then
+            base64 -d output/base64.txt | grep "://" | sort -s -t: -k1,1 > All.txt
+          fi
+          rm -rf output/ subs-check subs-check.tar.gz
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add -f all.txt
+          git add -f All.txt
           git diff --quiet && git diff --staged --quiet || (git commit -m "chore: 自动更新清洗后的订阅节点" && git push)
