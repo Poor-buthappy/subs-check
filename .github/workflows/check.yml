@@ -25,12 +25,13 @@ jobs:
           chmod +x subs-check
 
       - name: 运行测速与去重清洗
-        run: timeout 600 ./subs-check -f config/config.yaml || true
+        run: |
+          timeout 1800 ./subs-check -f config/config.yaml || true
+          rm -f subs-check subs-check.tar.gz
 
       - name: 提交最新有效节点
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add output/
+          git add -A
           git diff --quiet && git diff --staged --quiet || (git commit -m "chore: 自动更新清洗后的订阅节点" && git push)
-          
