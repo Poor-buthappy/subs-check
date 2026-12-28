@@ -24,7 +24,7 @@ jobs:
           tar -xzf subs-check.tar.gz subs-check
           chmod +x subs-check
 
-           - name: 运行测速与去重清洗
+      - name: 运行测速与去重清洗
         run: |
           timeout 300 ./subs-check -f config/config.yaml || true
           rm -f subs-check subs-check.tar.gz
