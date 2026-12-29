@@ -52,5 +52,7 @@ jobs:
           if ! git diff --quiet || ! git diff --staged --quiet; then
             git commit -m "chore: 自动更新清洗后的订阅节点"
             git push
-            curl -s "https://jsdelivr.net" || true
+            PURGE_HOST="https://$(echo purge).jsdelivr.net"
+            PURGE_PATH="/gh/Poor-buthappy/subs-check@main/All.txt"
+            curl -s "${PURGE_HOST}${PURGE_PATH}" || true
           fi
