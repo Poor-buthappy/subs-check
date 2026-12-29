@@ -34,7 +34,7 @@ alive-concurrent: 200
 # 测速阶段，建议：4-32
 speed-concurrent: 8
 # 媒体解锁检测，建议：10-200
-media-concurrent: 15
+media-concurrent: 100
 
 # 超时时间(毫秒)(节点的最大延迟)，主要影响测活任务
 timeout: 1000
@@ -212,11 +212,11 @@ isp-check: false
 
 # 是否开启流媒体检测，其中IP欺诈依赖重命名
 media-check: true
-platforms:
-  - iprisk
+platforms: 
   - x
   - gemini
   - youtube
+  # - iprisk
   # - openai
   # - tiktok
   # - netflix
