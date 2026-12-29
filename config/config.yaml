@@ -37,7 +37,7 @@ speed-concurrent: 8
 media-concurrent: 30
 
 # 超时时间(毫秒)(节点的最大延迟)，主要影响测活任务
-timeout: 1500
+timeout: 1000
 
 # 并发线程数，用于未设置测活、测速、媒体解锁检测时，自动计算并发数的基准
 # 主要影响获取订阅任务，超过100会设置为100
@@ -61,9 +61,9 @@ keep-success-proxies: true
 # 最低测速结果舍弃(KB/s)
 min-speed: 1024
 # 下载测试时间(s)(与下载链接大小相关，默认最大测试10s)
-download-timeout: 4
+download-timeout: 3
 # 单节点测速下载数据大小(MB)限制，0为不限
-download-mb: 5
+download-mb: 6
 # 总下载速度速度限制(MB/s)，0为不限
 # 限制与实际情况可能会有一定误差
 total-speed-limit: 0
@@ -76,7 +76,7 @@ total-speed-limit: 0
 # (留空关闭测速，如节点数量少，网络环境差，请确保测速功能关闭)
 # 建议在深夜、早上、下午等空闲时段检测，避开网络拥堵的晚高峰
 # 出口水管就那么大，运营商只能优先保障直播、影视和游戏之类的正常流量
-speed-test-url: "random"
+speed-test-url: ""
 
 # 相似度阈值(Threshold)大致对应网段
 # 1.00 /32（完全相同 IP）
