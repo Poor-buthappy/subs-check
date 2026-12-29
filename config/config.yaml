@@ -34,7 +34,7 @@ alive-concurrent: 200
 # 测速阶段，建议：4-32
 speed-concurrent: 8
 # 媒体解锁检测，建议：10-200
-media-concurrent: 100
+media-concurrent: 30
 
 # 超时时间(毫秒)(节点的最大延迟)，主要影响测活任务
 timeout: 1500
@@ -46,7 +46,7 @@ concurrent: 20
 # 保存几个成功的节点，为0代表不限制
 # 如果你的并发数量超过这个参数，那么成功的结果可能会大于这个数值
 # success-limit <= success <= success-limit+concurrent
-success-limit: 1500
+success-limit: 800
 
 # 此选项将保存并加载 {上次检测成功的节点} 和 {历次检测成功的节点}
 # 如果为true，则保留之前测试成功的节点
@@ -59,11 +59,11 @@ keep-success-proxies: true
 # 注意: 节点可能被测速测死(暂时或永久), 经过多次测试, 不用怀疑!
 # 强烈建议设置较低的 min-speed, 强烈建议保留 download-timeout 和 download-mb
 # 最低测速结果舍弃(KB/s)
-min-speed: 2048
+min-speed: 1024
 # 下载测试时间(s)(与下载链接大小相关，默认最大测试10s)
-download-timeout: 8
+download-timeout: 4
 # 单节点测速下载数据大小(MB)限制，0为不限
-download-mb: 15
+download-mb: 5
 # 总下载速度速度限制(MB/s)，0为不限
 # 限制与实际情况可能会有一定误差
 total-speed-limit: 0
