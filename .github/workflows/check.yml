@@ -2,7 +2,7 @@ name: 自动测速清洗订阅
 
 on:
   schedule:
-    - cron: '17 */2 * * *'
+    - cron: '17 */4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -32,8 +32,8 @@ jobs:
           PID=$!
           for i in $(seq 1 480); do
             if [ -f "output/base64.txt" ]; then
-              sleep 3
-              kill $PID 2>/dev/null || true
+              sleep 5
+              kill -INT $PID 2>/dev/null || true
               break
             fi
             sleep 5
@@ -49,4 +49,8 @@ jobs:
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
           git add -f All.txt
-          git diff --quiet && git diff --staged --quiet || (git commit -m "chore: 自动更新清洗后的订阅节点" && git push)
+          if ! git diff --quiet || ! git diff --staged --quiet; then
+            git commit -m "chore: 自动更新清洗后的订阅节点"
+            git push
+            curl -s "https://jsdelivr.net" || true
+          fi
