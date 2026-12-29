@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# 防止定时任务重叠堆积触发风控
+concurrency:
+  group: subs-check-lock
+  cancel-in-progress: true
+
 jobs:
   run-check:
     runs-on: ubuntu-latest
@@ -28,11 +33,12 @@ jobs:
       - name: 运行测速与去重清洗
         run: |
           rm -rf output/
-          timeout 1800 script -q -f -c "./subs-check -f config/config.yaml" /dev/null &
+          # 使用 -s INT 发送优雅中断信号，强制程序在28分钟(1680秒)时主动保存已有结果再退出
+          timeout -s INT -k 30 1680 script -q -f -c "./subs-check -f config/config.yaml" /dev/null &
           PID=$!
-          for i in $(seq 1 480); do
+          for i in $(seq 1 340); do
             if [ -f "output/base64.txt" ]; then
-              sleep 5
+              sleep 3
               kill -INT $PID 2>/dev/null || true
               break
             fi
