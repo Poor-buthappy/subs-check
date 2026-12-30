@@ -23,10 +23,26 @@ jobs:
           fetch-depth: 2
 
       - name: 下载最新版 subs-check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          API_HOST="https://$(echo api).github.com"
-          API_PATH="/repos/sinspired/subs-check/releases/latest"
-          DL_URL=$(curl -s "${API_HOST}${API_PATH}" | grep "browser_download_url" | grep "Linux_x86_64.tar.gz" | cut -d '"' -f 4)
+          API_URL="https://github.com"
+          # 1. 第一顺位：尝试匿名 API
+          DL_URL=$(curl -s "$API_URL" | grep "browser_download_url" | grep "Linux_x86_64.tar.gz" | cut -d '"' -f 4)
+
+          # 2. 第二顺位：匿名限流时，切换为纯网页跳转直链（零 API 消耗）
+          if [ -z "$DL_URL" ]; then
+            LATEST_TAG=$(curl -sI "https://github.com" | grep -i "^location:" | sed 's/.*tag\///;s/\r//')
+            if [ -n "$LATEST_TAG" ]; then
+              DL_URL="https://github.com{LATEST_TAG}/subs-check_${LATEST_TAG#v}_Linux_x86_64.tar.gz"
+            fi
+          fi
+
+          # 3. 第三顺位：前两者均失败时，启用官方 Token 认证保底
+          if [ -z "$DL_URL" ]; then
+            DL_URL=$(curl -s -H "Authorization: Bearer $GH_TOKEN" "$API_URL" | grep "browser_download_url" | grep "Linux_x86_64.tar.gz" | cut -d '"' -f 4)
+          fi
+
           wget -q -O subs-check.tar.gz "$DL_URL"
           tar -xzf subs-check.tar.gz subs-check
           chmod +x subs-check
