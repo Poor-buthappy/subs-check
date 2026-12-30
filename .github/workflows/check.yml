@@ -26,15 +26,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          API_URL="https://github.com"
+          REPO="sinspired/subs-check"
+          API_HOST="https://$(echo api).github.com"
+          WEB_HOST="https://$(echo github).com"
+          API_URL="${API_HOST}/repos/${REPO}/releases/latest"
+
           # 1. 第一顺位：尝试匿名 API
           DL_URL=$(curl -s "$API_URL" | grep "browser_download_url" | grep "Linux_x86_64.tar.gz" | cut -d '"' -f 4)
 
           # 2. 第二顺位：匿名限流时，切换为纯网页跳转直链（零 API 消耗）
           if [ -z "$DL_URL" ]; then
-            LATEST_TAG=$(curl -sI "https://github.com" | grep -i "^location:" | sed 's/.*tag\///;s/\r//')
+            LATEST_TAG=$(curl -sI "${WEB_HOST}/${REPO}/releases/latest" | grep -i "^location:" | sed 's/.*tag\///;s/\r//')
             if [ -n "$LATEST_TAG" ]; then
-              DL_URL="https://github.com{LATEST_TAG}/subs-check_${LATEST_TAG#v}_Linux_x86_64.tar.gz"
+              DL_URL="${WEB_HOST}/${REPO}/releases/download/${LATEST_TAG}/subs-check_${LATEST_TAG#v}_Linux_x86_64.tar.gz"
             fi
           fi
 
