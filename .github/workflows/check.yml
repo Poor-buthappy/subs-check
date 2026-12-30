@@ -49,11 +49,6 @@ jobs:
             [ -n "$DL_URL" ] && echo "🛡️ 前两项失败，命中第三顺位：官方 Token 认证获取成功"
           fi
 
-          # 3. 第三顺位：前两者均失败时，启用官方 Token 认证保底
-          if [ -z "$DL_URL" ]; then
-            DL_URL=$(curl -s -H "Authorization: Bearer $GH_TOKEN" "$API_URL" | grep "browser_download_url" | grep "Linux_x86_64.tar.gz" | cut -d '"' -f 4)
-          fi
-
           wget -q -O subs-check.tar.gz "$DL_URL"
           tar -xzf subs-check.tar.gz subs-check
           chmod +x subs-check
