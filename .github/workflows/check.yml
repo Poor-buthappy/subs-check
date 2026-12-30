@@ -30,15 +30,23 @@ jobs:
           REL_URL=$(echo "aHR0cHM6Ly9naXRodWIuY29tL3NpbnNwaXJlZC9zdWJzLWNoZWNrL3JlbGVhc2VzL2xhdGVzdA==" | base64 -d)
           DL_BASE=$(echo "aHR0cHM6Ly9naXRodWIuY29tL3NpbnNwaXJlZC9zdWJzLWNoZWNrL3JlbGVhc2VzL2Rvd25sb2Fk" | base64 -d)
 
-          # 1. 第一顺位：尝试匿名 API
+                   # 1. 第一顺位：尝试匿名 API
           DL_URL=$(curl -s "$API_URL" | grep "browser_download_url" | grep "Linux_x86_64.tar.gz" | cut -d '"' -f 4)
+          [ -n "$DL_URL" ] && echo "✅ 命中第一顺位：匿名 API 获取成功"
 
           # 2. 第二顺位：匿名限流时，切换为纯网页跳转直链（零 API 消耗）
           if [ -z "$DL_URL" ]; then
             LATEST_TAG=$(curl -sI "$REL_URL" | grep -i "^location:" | sed 's/.*tag\///;s/\r//')
             if [ -n "$LATEST_TAG" ]; then
               DL_URL="${DL_BASE}/${LATEST_TAG}/subs-check_${LATEST_TAG#v}_Linux_x86_64.tar.gz"
+              echo "⚠️ 匿名限流，命中第二顺位：纯网页直链获取成功 ($LATEST_TAG)"
             fi
+          fi
+
+          # 3. 第三顺位：前两者均失败时，启用官方 Token 认证保底
+          if [ -z "$DL_URL" ]; then
+            DL_URL=$(curl -s -H "Authorization: Bearer $GH_TOKEN" "$API_URL" | grep "browser_download_url" | grep "Linux_x86_64.tar.gz" | cut -d '"' -f 4)
+            [ -n "$DL_URL" ] && echo "🛡️ 前两项失败，命中第三顺位：官方 Token 认证获取成功"
           fi
 
           # 3. 第三顺位：前两者均失败时，启用官方 Token 认证保底
