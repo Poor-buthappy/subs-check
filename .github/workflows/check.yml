@@ -33,7 +33,7 @@ jobs:
           REL_URL=$(echo "aHR0cHM6Ly9naXRodWIuY29tL3NpbnNwaXJlZC9zdWJzLWNoZWNrL3JlbGVhc2VzL2xhdGVzdA==" | base64 -d)
           DL_BASE=$(echo "aHR0cHM6Ly9naXRodWIuY29tL3NpbnNwaXJlZC9zdWJzLWNoZWNrL3JlbGVhc2VzL2Rvd25sb2Fk" | base64 -d)
 
-                   # 1. 第一顺位：尝试匿名 API
+          # 1. 第一顺位：尝试匿名 API
           DL_URL=$(curl -s "$API_URL" | grep "browser_download_url" | grep "Linux_x86_64.tar.gz" | cut -d '"' -f 4)
           [ -n "$DL_URL" ] && echo "✅ 命中第一顺位：匿名 API 获取成功"
 
@@ -41,8 +41,11 @@ jobs:
           if [ -z "$DL_URL" ]; then
             LATEST_TAG=$(curl -sI "$REL_URL" | grep -i "^location:" | sed 's/.*tag\///;s/\r//')
             if [ -n "$LATEST_TAG" ]; then
-              DL_URL="${DL_BASE}/${LATEST_TAG}/subs-check_${LATEST_TAG#v}_Linux_x86_64.tar.gz"
-              echo "⚠️ 匿名限流，命中第二顺位：纯网页直链获取成功 ($LATEST_TAG)"
+              CANDIDATE_URL="${DL_BASE}/${LATEST_TAG}/subs-check_Linux_x86_64.tar.gz"
+              if curl -sfIL "$CANDIDATE_URL" >/dev/null 2>&1; then
+                DL_URL="$CANDIDATE_URL"
+                echo "⚠️ 匿名限流，命中第二顺位：纯网页直链获取成功 ($LATEST_TAG)"
+              fi
             fi
           fi
 
