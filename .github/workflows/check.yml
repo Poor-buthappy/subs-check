@@ -96,8 +96,8 @@ jobs:
 
           - name: 运行测速与去重清洗
             run: |
-          rm -rf output/ run.log
-          touch run.log
+             rm -rf output/ run.log
+             touch run.log
           # ⬅️ 旁路实时输出日志到屏幕（替代管道 tee，彻底杜绝退出阻塞假死）
           tail -n +1 -f run.log &
           TAIL_PID=$!
