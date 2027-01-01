@@ -238,11 +238,33 @@ jobs:
                   return f"{m_gh.group(1)}/{m_gh.group(2)}/{m_gh.group(3)}/{m_gh.group(4)}".lower(), f"{m_gh.group(1)}/{m_gh.group(2)}".lower()
               return u_clean.lower(), ""
 
-          def url_priority(u):
+                    def url_priority(u):
               score = 0
-              if "https://githubusercontent.com" in u: score -= 10
-              if "cdn.jsdelivr.net" in u or "gh-proxy" in u: score += 10
-              if "#" not in u: score -= 1
+              u_low = u.lower()
+              # 1. 来源渠道优先级（越直连、越少中间商分数越低，优先保留）
+              if "raw.githubusercontent.com" in u_low:
+                  score -= 20  # GitHub 官方直链，无缓存延迟，最优先
+              elif "https://github.com" in u_low and "/raw/" in u_low:
+                  score -= 15  # GitHub 跳转直链，次优先
+              elif ".github.io/" in u_low:
+                  score -= 12  # GitHub Pages 静态托管
+              elif not any(k in u_low for k in ("jsdelivr", "gh-proxy", "ghfast", "ghproxy", "statically", "gitmirror")):
+                  score -= 10  # 作者自建独立服务器、Workers 或独立域名源站
+              else:
+                  score += 15  # 第三方 CDN 或反代镜像（有缓存延迟，仅在无源站时保留）
+
+              # 2. 格式优先级（明文体积小、解析快，优先于 Base64 和厚重的 Clash YAML）
+              if not any(k in u_low for k in ("base64", ".b64", "clash", ".yaml", ".yml")):
+                  score -= 5
+
+              # 3. 路径简洁度（不带 refs/heads/ 冗长前缀的优先）
+              if "/refs/heads/" not in u_low:
+                  score -= 2
+
+              # 4. 保留带作者/频道备注（#备注）的链接，方便日后溯源
+              if "#" in u_low:
+                  score -= 1
+
               return score
 
           sorted_urls = sorted(raw_urls, key=url_priority)
