@@ -313,7 +313,7 @@ jobs:
               score = 0
               u_low = u.lower()
               # 1. 来源渠道优先级（越直连、越少中间商分数越低，优先保留）
-              if "https://githubusercontent.com" in u_low:
+              if "https://raw.githubusercontent.com" in u_low:
                   score -= 20  # GitHub 官方直链，无缓存延迟，最优先
               elif "https://github.com" in u_low and "/raw/" in u_low:
                   score -= 15  # GitHub 跳转直链，次优先
