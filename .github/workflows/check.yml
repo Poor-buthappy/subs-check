@@ -56,7 +56,7 @@ jobs:
           wget -q -O subs-check.tar.gz "$DL_URL"
           tar -xzf subs-check.tar.gz subs-check
           chmod +x subs-check
-          
+
       # ⬅️ 目的：支持你直接按原版格式粘贴远程清单，无需手改任何暗号
       # ⬅️ 流程：测速前自动给新网址加 "# remote-harvest:" 休眠，瞒过主程序防拉取死链
       # ⬅️ 效果：永久保留清单原址，并交由后续 Python 脚本后台淘金，只把活源写入 sub-urls
