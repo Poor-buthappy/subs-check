@@ -98,7 +98,7 @@ jobs:
         run: |
           rm -rf output/ run.log
           # 使用 setsid 创建独立进程组，确保后续能连同子进程一并彻底终止
-          setsid timeout --foreground -s INT -k 10 1680 script -q -f -c "./subs-check -f config/config.yaml" /dev/null > run.log 2>&1 &
+          setsid timeout --foreground -s INT -k 10 1680 script -q -f -c "./subs-check -f config/config.yaml" /dev/null 2>&1 | tee run.log &
           PID=$!
           for i in $(seq 1 340); do
             if [ -f "output/all.yaml" ]; then
