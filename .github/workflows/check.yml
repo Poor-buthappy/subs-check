@@ -60,12 +60,16 @@ jobs:
       - name: 运行测速与去重清洗
         run: |
           rm -rf output/ run.log
-          timeout --foreground -s INT -k 30 1680 script -q -f -c "./subs-check -f config/config.yaml" /dev/null | tee run.log &
+          # 使用 setsid 创建独立进程组，确保后续能连同子进程一并彻底终止
+          setsid timeout --foreground -s INT -k 10 1680 script -q -f -c "./subs-check -f config/config.yaml" /dev/null > run.log 2>&1 &
           PID=$!
           for i in $(seq 1 340); do
             if [ -f "output/all.yaml" ]; then
-              sleep 5
-              kill -INT $PID 2>/dev/null || true
+              sleep 3
+              # 负号 -$PID 表示向整个进程组发送信号，防止 subs-check 残留后台休眠
+              kill -INT -$PID 2>/dev/null || true
+              sleep 2
+              kill -9 -$PID 2>/dev/null || true
               break
             fi
             sleep 5
