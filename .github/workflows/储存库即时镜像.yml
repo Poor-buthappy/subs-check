@@ -16,8 +16,10 @@ jobs:
 
       - name: 实时强制同步到独立备份库
         env:
-          BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
+          BACKUP_TOKEN: ${{ secrets.COPY_TOKEN }} # ⬅️ 改这里 1：换成你的 Secret 名字
+          MY_USER: Poor-buthappy        # ⬅️ 改这里 2：换成你的 GitHub 用户名
+          MY_REPO: copy        # ⬅️ 改这里 3：换成你的备份仓库名
         run: |
-          REPO_PATH=$(echo "Z2l0aHViLmNvbS9Qb29yLWJ1dGhhcHB5L2NvcHkuZ2l0" | base64 -d)
-          git push --force "https://x-access-token:${BACKUP_TOKEN}@${REPO_PATH}" HEAD:main
-          echo "✅ 主仓库所有最新文件已实时镜像同步至 Poor-buthappy/copy"
+          DOMAIN="github"".com"
+          git push --force "https://x-access-token:${BACKUP_TOKEN}@${DOMAIN}/${MY_USER}/${MY_REPO}.git" HEAD:main
+          echo "✅ 同步完成"
