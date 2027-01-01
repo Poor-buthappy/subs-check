@@ -16,7 +16,7 @@ jobs:
 
       - name: 实时强制同步到独立备份库
         env:
-          BACKUP_TOKEN: ${{ secrets.COPY_TOKEN }} # ⬅️ 改这里 1：换成你的 Secret 名字
+          BACKUP_TOKEN: ${{ secrets.COPY_TOKEN }} # ⬅️ 改这里 1：换成你的 密钥 名字
           MY_USER: Poor-buthappy      # ⬅️ 改这里 2：换成你的 GitHub 用户名
           MY_REPO: copy      # ⬅️ 改这里 3：换成你的备份仓库名
         run: |
