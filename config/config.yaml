@@ -693,8 +693,6 @@ sub-urls:
   - "https://raw.githubusercontent.com/FLAT447/v2ray-lists/main/BLACK_LTE.txt"
   - "https://raw.githubusercontent.com/Diversan313/apex-parser/main/subs/other/countries/DE/alive_DE.txt"
   - "https://raw.githubusercontent.com/Diversan313/apex-parser/main/subs/other/countries/NL/alive_NL.txt"
-  - "https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Countrys/Germany.txt"
-  - "https://raw.githubusercontent.com/SoliSpirit/SolVPN/main/Countrys/Canada.txt"
   - "https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/23.txt"
   - "https://raw.githubusercontent.com/hamedcode/port-based-v2ray-configs/main/sub/port_2086.txt"
   - "https://raw.githubusercontent.com/noahclanman/free-xray-gcp/main/output/Countries/Germany.txt"
