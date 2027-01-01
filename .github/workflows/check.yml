@@ -94,10 +94,10 @@ jobs:
                   print("🔄 已自动将 sub-urls-remote 新增网址收编为后台淘金源！")
           EOF
 
-          - name: 运行测速与去重清洗
-            run: |
-             rm -rf output/ run.log
-             touch run.log
+      - name: 运行测速与去重清洗
+        run: |
+          rm -rf output/ run.log
+          touch run.log
           # ⬅️ 旁路实时输出日志到屏幕（替代管道 tee，彻底杜绝退出阻塞假死）
           tail -n +1 -f run.log &
           TAIL_PID=$!
