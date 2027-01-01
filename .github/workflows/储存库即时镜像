@@ -1,0 +1,25 @@
+name: 实时镜像热备份
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  mirror-to-backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取主仓库完整代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 实时强制同步到独立备份库
+        env:
+          BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
+        run: |
+          # 把下面的 config-backup 替换成你第一步新建的备份库名称
+          BACKUP_REPO="https://x-access-token:${BACKUP_TOKEN}@https://github.com"
+          
+          git push --mirror "$BACKUP_REPO"
+          echo "✅ 主仓库所有最新文件已实时镜像同步至备份库"
