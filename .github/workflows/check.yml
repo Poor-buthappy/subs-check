@@ -2,9 +2,7 @@ name: 自动测速清洗订阅
 
 on:
   schedule:
-    # 固定每6小时自动更新一次（全天24小时无死角黄金四时段覆盖）
-    # 对应当地时间(UTC+8)：每天 01:23（深夜）、07:23（早间）、13:23（午后）、19:23（晚高峰前）
-    # 对应世界标准时间(UTC)：每天 17:23、23:23、05:23、11:23
+    # 对应北京时间(UTC+8)：每天 01:23、07:23、13:23、19:23
     - cron: '23 5,11,17,23 * * *'
   workflow_dispatch:
 
@@ -37,7 +35,7 @@ jobs:
           DL_URL=$(curl -s "$API_URL" | grep "browser_download_url" | grep "Linux_x86_64.tar.gz" | cut -d '"' -f 4)
           [ -n "$DL_URL" ] && echo "✅ 命中第一顺位：匿名 API 获取成功"
 
-          # 2. 第二顺位：匿名限流时，切换为纯网页跳转直链（零 API 消耗）
+          # 2. 第二顺位：纯网页跳转直链
           if [ -z "$DL_URL" ]; then
             LATEST_TAG=$(curl -sI "$REL_URL" | grep -i "^location:" | sed 's/.*tag\///;s/\r//')
             if [ -n "$LATEST_TAG" ]; then
@@ -49,7 +47,7 @@ jobs:
             fi
           fi
 
-          # 3. 第三顺位：前两者均失败时，启用官方 Token 认证保底
+          # 3. 第三顺位：官方 Token 兜底
           if [ -z "$DL_URL" ]; then
             DL_URL=$(curl -s -H "Authorization: Bearer $GH_TOKEN" "$API_URL" | grep "browser_download_url" | grep "Linux_x86_64.tar.gz" | cut -d '"' -f 4)
             [ -n "$DL_URL" ] && echo "🛡️ 前两项失败，命中第三顺位：官方 Token 认证获取成功"
@@ -65,8 +63,8 @@ jobs:
           timeout --foreground -s INT -k 30 1680 script -q -f -c "./subs-check -f config/config.yaml" /dev/null &
           PID=$!
           for i in $(seq 1 340); do
-            if [ -f "output/base64.txt" ]; then
-              sleep 3
+            if [ -f "output/all.yaml" ]; then
+              sleep 5
               kill -INT $PID 2>/dev/null || true
               break
             fi
@@ -74,14 +72,109 @@ jobs:
           done
           wait $PID 2>/dev/null || true
 
-      - name: 生成 All.txt 并提交更新
+      - name: 从 all.yaml 生成 All.txt 并提交更新
         if: always()
         run: |
-          if [ -f "output/base64.txt" ]; then
-            base64 -d output/base64.txt | grep "://" | sort -s -t: -k1,1 > All.txt
-          fi
+          python3 - << 'EOF'
+          import yaml, json, base64, urllib.parse, os
+
+          if not os.path.exists("output/all.yaml"):
+              exit(0)
+
+          with open("output/all.yaml", "r", encoding="utf-8") as f:
+              data = yaml.safe_load(f) or {}
+
+          proxies = data.get("proxies", [])
+          lines = []
+
+          for p in proxies:
+              t = p.get("type", "").lower()
+              name = urllib.parse.quote(str(p.get("name", "node")))
+              server = p.get("server", "")
+              port = p.get("port", "")
+              if not server or not port or "undefined" in str(server):
+                  continue
+
+              if t == "vless":
+                  uuid = p.get("uuid", "")
+                  net = p.get("network", "tcp")
+                  tls = "tls" if p.get("tls") else "none"
+                  if p.get("reality-opts"):
+                      tls = "reality"
+                  q = {"type": net, "security": tls}
+                  if p.get("servername"):
+                      q["sni"] = p["servername"]
+                  if net == "ws":
+                      ws = p.get("ws-opts", {})
+                      if ws.get("path"): q["path"] = ws["path"]
+                      if ws.get("headers", {}).get("Host"): q["host"] = ws["headers"]["Host"]
+                  elif net == "grpc":
+                      grpc = p.get("grpc-opts", {})
+                      if grpc.get("grpc-service-name"): q["serviceName"] = grpc["grpc-service-name"]
+                  if tls == "reality":
+                      ro = p.get("reality-opts", {})
+                      if ro.get("public-key"): q["pbk"] = ro["public-key"]
+                      if ro.get("short-id"): q["sid"] = ro["short-id"]
+                  if p.get("client-fingerprint"):
+                      q["fp"] = p["client-fingerprint"]
+                  if p.get("flow"):
+                      q["flow"] = p["flow"]
+                  query = urllib.parse.urlencode(q)
+                  lines.append(f"vless://{uuid}@{server}:{port}?{query}#{name}")
+
+              elif t == "vmess":
+                  net = p.get("network", "tcp")
+                  ws = p.get("ws-opts", {})
+                  vmess_obj = {
+                      "v": "2",
+                      "ps": str(p.get("name", "node")),
+                      "add": str(server),
+                      "port": str(port),
+                      "id": str(p.get("uuid", "")),
+                      "aid": str(p.get("alterId", 0)),
+                      "scy": str(p.get("cipher", "auto")),
+                      "net": net,
+                      "type": "none",
+                      "host": ws.get("headers", {}).get("Host", ""),
+                      "path": ws.get("path", ""),
+                      "tls": "tls" if p.get("tls") else "",
+                      "sni": p.get("servername", "")
+                  }
+                  b64 = base64.b64encode(json.dumps(vmess_obj, ensure_ascii=False).encode("utf-8")).decode("utf-8")
+                  lines.append(f"vmess://{b64}")
+
+              elif t == "trojan":
+                  pwd = urllib.parse.quote(str(p.get("password", "")))
+                  net = p.get("network", "tcp")
+                  q = {"type": net, "security": "tls"}
+                  if p.get("sni"): q["sni"] = p["sni"]
+                  if net == "ws":
+                      ws = p.get("ws-opts", {})
+                      if ws.get("path"): q["path"] = ws["path"]
+                      if ws.get("headers", {}).get("Host"): q["host"] = ws["headers"]["Host"]
+                  query = urllib.parse.urlencode(q)
+                  lines.append(f"trojan://{pwd}@{server}:{port}?{query}#{name}")
+
+              elif t == "hysteria2":
+                  pwd = urllib.parse.quote(str(p.get("password", "")))
+                  q = {}
+                  if p.get("sni"): q["sni"] = p["sni"]
+                  if p.get("obfs"):
+                      q["obfs"] = p["obfs"]
+                      if p.get("obfs-password"): q["obfs-password"] = p["obfs-password"]
+                  if p.get("skip-cert-verify"): q["insecure"] = "1"
+                  query = urllib.parse.urlencode(q)
+                  q_str = f"?{query}" if query else ""
+                  lines.append(f"hysteria2://{pwd}@{server}:{port}{q_str}#{name}")
+
+          lines.sort(key=lambda x: x.split("://")[0])
+          with open("All.txt", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + ("\n" if lines else ""))
+          print(f"✅ 成功提取并生成 {len(lines)} 个有效节点到 All.txt")
+          EOF
+
           rm -rf output/ subs-check subs-check.tar.gz
-          if [ -f "All.txt" ]; then
+          if [ -s "All.txt" ]; then
             git config --local user.email "action@github.com"
             git config --local user.name "GitHub Action"
             git add -f All.txt
@@ -94,7 +187,7 @@ jobs:
                 git push
               fi
               PURGE_HOST="https://$(echo purge).jsdelivr.net"
-              PURGE_PATH="/gh/Poor-buthappy/subs-check@refs/heads/main/All.txt"
+              PURGE_PATH="/gh/Poor-buthappy/subscheck@refs/heads/main/All.txt"
               curl -s "${PURGE_HOST}${PURGE_PATH}" || true
             fi
           fi
