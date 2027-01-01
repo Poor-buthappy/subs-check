@@ -387,7 +387,21 @@ jobs:
                   continue
               seen_stem.add(stem)
               step2_urls.append((u, is_new))
-          # ⬅️ 第5步（20线程并发探活体检）：验证 HTTP 200 状态、协议头完整性及防 undefined 乱码污染
+          # ⬅️ 第5步（20线程并发探活 + 通用套娃剥壳淘金）：验证直接节点源；若遇到任何配置模板/嵌套壳子，榨取其内部真实订阅网址（绝不提明文单节点与规则集）后丢弃壳子本身
+          def extract_nested_subs(text):
+              subs = []
+              # 只提取 http/https 订阅链接，天然免疫 vless:// vmess:// 等单条明文节点
+              for m in re.finditer(r'(?:url["\']?\s*[:=]\s*["\']?|^\s*-\s*["\']?)(https?://[^\s"\'<>#]+)', text, re.M):
+                  s_url = m.group(1).strip().rstrip('",;\')')
+                  low = s_url.lower()
+                  # 过滤规则集、地理库、二进制、网页主页及失效转换接口
+                  if any(k in low for k in ("sub.xeton.dev", "acl4ssr", "ruleset", "geosite", "geoip", ".mrs", ".list", ".png", ".jpg", ".svg", "t.me/", "youtube.com", "youtu.be")):
+                      continue
+                  if re.match(r'^https?://github\.com/[^/]+/[^/]+/?$', low):
+                      continue
+                  subs.append(s_url)
+              return list(dict.fromkeys(subs))
+
           def check_url_alive(item):
               u, is_new = item
               target = u.split("#")[0].strip()
@@ -395,13 +409,16 @@ jobs:
                   req = urllib.request.Request(target, headers={"User-Agent": "Mozilla/5.0"})
                   with urllib.request.urlopen(req, timeout=8) as resp:
                       if resp.status != 200:
-                          return (u, is_new, False, "HTTP访问失败/404死链")
+                          return (u, is_new, False, "HTTP访问失败/404死链", [])
                       body = resp.read(65536).decode("utf-8", errors="ignore")
-                      if not body.strip():
-                          return (u, is_new, False, "内容为空/无效空壳源")
-                      if "<html" in body.lower() and "proxies:" not in body.lower():
-                          return (u, is_new, False, "内容为空/无效空壳源")
-                      has_proto = any(k in body.lower() for k in ("vless://", "vmess://", "trojan://", "hysteria2://", "ss://", "proxies:"))
+                      b_low = body.lower()
+                      if not body.strip() or ("<html" in b_low and "\nproxies:" not in b_low):
+                          return (u, is_new, False, "内容为空/无效空壳源", [])
+                      # ⬅️ 识别任何客户端配置模板（Mihomo/Clash/Sing-box）：榨取内部真实订阅网址后淘汰模板本身
+                      is_template = (("proxy-groups:" in b_low or "rule-providers:" in b_low) and not re.search(r'(?m)^proxies:\s*$', b_low)) or ('"outbounds"' in b_low and '"route"' in b_low)
+                      if is_template:
+                          return (u, is_new, False, "客户端配置模板(已榨取内部订阅)", extract_nested_subs(body))
+                      has_proto = any(k in b_low for k in ("vless://", "vmess://", "trojan://", "hysteria2://", "ss://", "proxies:"))
                       if not has_proto:
                           try:
                               b64_sample = re.sub(r'\s+', '', body)[:512]
@@ -411,16 +428,24 @@ jobs:
                           except Exception:
                               pass
                       if not has_proto:
-                          return (u, is_new, False, "内容为空/无效空壳源")
-                      if body.lower().count("undefined") > 10:
-                          return (u, is_new, False, "重度undefined乱码污染源")
-                      return (u, is_new, True, "OK")
+                          # ⬅️ 既无直接节点也非Base64，尝试按嵌套聚合清单榨取内部真实订阅后丢弃原壳
+                          nested = extract_nested_subs(body)
+                          if nested:
+                              return (u, is_new, False, "未知嵌套清单(已榨取内部订阅)", nested)
+                          return (u, is_new, False, "内容为空/无效空壳源", [])
+                      if b_low.count("undefined") > 10:
+                          return (u, is_new, False, "重度undefined乱码污染源", [])
+                      return (u, is_new, True, "OK", [])
               except Exception:
-                  return (u, is_new, False, "连接超时/无法访问")
+                  return (u, is_new, False, "连接超时/无法访问", [])
+
           alive_urls = []
           newly_added = []
+          extracted_from_templates = []
           with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
-              for u, is_new, ok, reason in ex.map(check_url_alive, step2_urls):
+              for u, is_new, ok, reason, sub_links in ex.map(check_url_alive, step2_urls):
+                  if sub_links:
+                      extracted_from_templates.extend(sub_links)
                   if ok:
                       alive_urls.append(u)
                       if is_new:
@@ -428,6 +453,21 @@ jobs:
                   else:
                       if not is_new:
                           add_deleted(reason, u)
+
+          # ⬅️ 对所有榨取出的嵌套订阅进行去重与二次并发探活（仅合格的真实节点订阅源才允许写入 config.yaml）
+          if extracted_from_templates:
+              existing_canons = {normalize_github(x)[0] for x in alive_urls}
+              extra_cands = []
+              for su in dict.fromkeys(extracted_from_templates):
+                  if normalize_github(su)[0] not in existing_canons:
+                      extra_cands.append((su, True))
+              if extra_cands:
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
+                      for u, is_new, ok, reason, _ in ex.map(check_url_alive, extra_cands):
+                          if ok and normalize_github(u)[0] not in existing_canons:
+                              existing_canons.add(normalize_github(u)[0])
+                              alive_urls.append(u)
+                              newly_added.append(u)
           # ⬅️ 第6步（折叠汇总报告 & 安全熔断写回）：输出分类折叠日志，确认存活总数 >= 25 后永久更新 config.yaml
           total_deleted = sum(len(v) for v in deleted_groups.values())
           print("\n" + "="*50)
