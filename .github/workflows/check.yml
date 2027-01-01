@@ -233,23 +233,28 @@ jobs:
                   f.write("\n".join(lines) + ("\n" if lines else ""))
               print(f"✅ 成功提取并生成 {len(lines)} 个有效节点到 All.txt")
 
-          # ================= 2. 5层自动化清洗并永久覆写 config/config.yaml =================
+                   # ================= 2. 远程淘金 + 5层自动化清洗并永久覆写 config/config.yaml =================
+          # ⬅️ 流程目的：后台读取休眠的远程大清单挖出新源，与本地现有源一起经过“日志死链剔除 -> 同源归一化 ->
+          # ⬅️           多格式与拆分包合并 -> 20线程并发探活”5层严选，只把100%存活的精华源永久写回 config.yaml。
           cfg_path = "config/config.yaml"
           if not os.path.exists(cfg_path):
               exit(0)
-
           with open(cfg_path, "r", encoding="utf-8") as f:
               cfg_lines = f.readlines()
-
           sub_start = -1
+          remote_harvest_urls = []
           for idx, line in enumerate(cfg_lines):
-              if line.strip().startswith("sub-urls:"):
+              s = line.strip()
+              # ⬅️ 暗号识别：读取带 "# remote-harvest:" 的休眠远程大清单，交由后台静默淘金
+              if s.startswith("# remote-harvest:"):
+                  r_url = s.split(":", 1)[1].strip().strip('"').strip("'")
+                  if r_url.startswith("http"):
+                      remote_harvest_urls.append(r_url)
+              if s.startswith("sub-urls:"):
                   sub_start = idx
                   break
-
           if sub_start == -1:
               exit(0)
-
           header_lines = cfg_lines[:sub_start + 1]
           raw_urls = []
           for line in cfg_lines[sub_start + 1:]:
@@ -262,19 +267,33 @@ jobs:
                   url_val = s[2:].strip().strip('"').strip("'")
                   if url_val:
                       raw_urls.append(url_val)
-                   
-          # 从本次 subs-check 真实运行日志中抓取报错链接（404/获取失败/未知格式/空列表）
+          local_count = len(raw_urls)
+          # ⬅️ 第1步（后台淘金）：拉取休眠远程大清单，提取潜在新源加入候选池（绝不直接给主程序测速）
+          harvested_raw = []
+          for r_url in remote_harvest_urls:
+              try:
+                  req = urllib.request.Request(r_url, headers={"User-Agent": "Mozilla/5.0"})
+                  with urllib.request.urlopen(req, timeout=10) as resp:
+                      if resp.status == 200:
+                          r_text = resp.read().decode("utf-8", errors="ignore")
+                          for m in re.finditer(r'https?://[^\s"\'<>]+', r_text):
+                              cand = m.group(0).rstrip('":,;')
+                              if cand != r_url:
+                                  harvested_raw.append(cand)
+              except Exception as e:
+                  print(f"⚠️ 拉取远程淘金清单失败 ({r_url}): {e}")
+          # ⬅️ 第2步（日志取证）：从本次真实运行日志中全覆盖抓取报错源（含 404/403无权限/未知格式/空列表/超时）
           bad_urls_from_log = set()
           if os.path.exists("run.log"):
               with open("run.log", "r", encoding="utf-8", errors="ignore") as lf:
                   log_content = re.sub(r'\x1b\[[0-9;]*m', '', lf.read())
-              for m in re.finditer(r'(?:订阅失效|获取失败|解析失败或为空列表).*?URL=(https?://\S+)', log_content):
-                  bad_urls_from_log.add(m.group(1).strip())
-
+              for m in re.finditer(r'(?:订阅失效|获取失败|解析失败|未知格式|空列表|无权限访问)[^\n]*?(https?://[^\s"\'<>]+)', log_content):
+                  bad_urls_from_log.add(m.group(1).rstrip('":,;)'))
+              for m in re.finditer(r'(?:Get|Head)\s+"?(https?://[^\s"\'<>]+)"?:\s*(?:context deadline exceeded|dial tcp|EOF|no such host|connection refused)', log_content):
+                  bad_urls_from_log.add(m.group(1).rstrip('":,;)'))
           deleted_groups = {}
           def add_deleted(reason, url):
               deleted_groups.setdefault(reason, []).append(url)
-
           def normalize_github(u):
               u_clean = u.split("#")[0].strip()
               u_clean = re.sub(r'^https?://(gh-proxy\.com|ghfast\.top|mirror\.ghproxy\.com)/+', '', u_clean)
@@ -290,12 +309,11 @@ jobs:
               if m_gh:
                   return f"{m_gh.group(1)}/{m_gh.group(2)}/{m_gh.group(3)}/{m_gh.group(4)}".lower(), f"{m_gh.group(1)}/{m_gh.group(2)}".lower()
               return u_clean.lower(), ""
-
           def url_priority(u):
               score = 0
               u_low = u.lower()
               # 1. 来源渠道优先级（越直连、越少中间商分数越低，优先保留）
-              if "raw.githubusercontent.com" in u_low:
+              if "https://githubusercontent.com" in u_low:
                   score -= 20  # GitHub 官方直链，无缓存延迟，最优先
               elif "https://github.com" in u_low and "/raw/" in u_low:
                   score -= 15  # GitHub 跳转直链，次优先
@@ -305,45 +323,40 @@ jobs:
                   score -= 10  # 作者自建独立服务器、Workers 或独立域名源站
               else:
                   score += 15  # 第三方 CDN 或反代镜像（有缓存延迟，仅在无源站时保留）
-
               # 2. 格式优先级（明文体积小、解析快，优先于 Base64 和厚重的 Clash YAML）
               if not any(k in u_low for k in ("base64", ".b64", "clash", ".yaml", ".yml")):
                   score -= 5
-
               # 3. 路径简洁度（不带 refs/heads/ 冗长前缀的优先）
               if "/refs/heads/" not in u_low:
                   score -= 2
-
               # 4. 保留带作者/频道备注（#备注）的链接，方便日后溯源
               if "#" in u_low:
                   score -= 1
-
               return score
-
-          sorted_urls = sorted(raw_urls, key=url_priority)
-
-          # 第1步：剔除测速日志实锤报错源 & 过期快照 & 同源重复
+          # ⬅️ 第3步（精准斩首 & 同源去重）：剔除日志实锤报错源、过期历史快照，跨域名/CDN归一化保留直连源站
+          local_set = set(raw_urls)
+          all_candidates = list(dict.fromkeys(raw_urls + harvested_raw))
+          sorted_urls = sorted(all_candidates, key=url_priority)
           seen_canon = set()
           step1_urls = []
           repo_files = {}
-
           for u in sorted_urls:
+              is_new = u not in local_set
               pure_u = u.split("#")[0].strip()
               if pure_u in bad_urls_from_log:
-                  add_deleted("测速日志实锤失效(404/未知格式)", u)
+                  if not is_new: add_deleted("测速日志实锤失效(404/403/未知格式)", u)
                   continue
               if re.search(r'/snapshots/|/\d{8}T\d{6}Z', u):
-                  add_deleted("过期历史快照", u)
+                  if not is_new: add_deleted("过期历史快照", u)
                   continue
               canon, repo = normalize_github(u)
               if canon in seen_canon:
-                  add_deleted("同源路径/镜像重复", u)
+                  if not is_new: add_deleted("同源路径/镜像重复", u)
                   continue
               seen_canon.add(canon)
-              step1_urls.append((u, canon, repo))
+              step1_urls.append((u, canon, repo, is_new))
               if repo:
                   repo_files.setdefault(repo, []).append(canon)
-
           repos_with_master = set()
           for repo, files in repo_files.items():
               if len(files) >= 4:
@@ -352,40 +365,38 @@ jobs:
                       if re.match(r'^(all|mix|mixed|super|all_sub|all_configs|all_sources|all_valid_proxies|v2ray)(\.|_|$)', fname):
                           repos_with_master.add(repo)
                           break
-
-          # 第2步：同仓库编码副本去重 & 吸收拆分小包
+          # ⬅️ 第4步（同仓库精简）：合并同仓库 Base64/Clash 多格式副本，已含全量总表时自动吸收拆分小包
           step2_urls = []
           seen_stem = set()
-          for u, canon, repo in step1_urls:
+          for u, canon, repo, is_new in step1_urls:
               fname = canon.split("/")[-1]
               if repo in repos_with_master:
                   is_master = bool(re.match(r'^(all|mix|mixed|super|all_sub|all_configs|all_sources|all_valid_proxies|v2ray)(\.|_|$)', fname))
                   is_split = bool(re.search(r'/(country|countries|regions|port|by_protocol|by-country|categories|category|split|configs/[a-z]{2}/|port_\d+)', canon))
                   if not is_master and is_split:
-                      add_deleted("已含全量总表，吸收拆分包", u)
+                      if not is_new: add_deleted("已含全量总表，吸收拆分包", u)
                       continue
-
               stem = re.sub(r'(_base64|-base64|\.b64|_plain|-plain|\.meta\.yml|\.yaml|\.yml|\.txt)$', '', canon)
               stem = stem.replace('/base64/', '/').replace('/normal/', '/')
               if repo and stem in seen_stem:
-                  add_deleted("同仓库多格式副本重复", u)
+                  if not is_new: add_deleted("同仓库多格式副本重复", u)
                   continue
               seen_stem.add(stem)
-              step2_urls.append(u)
-
-          # 第3步：并发HTTP探活与内容有效性体检
-          def check_url_alive(u):
+              step2_urls.append((u, is_new))
+          # ⬅️ 第5步（20线程并发探活体检）：验证 HTTP 200 状态、协议头完整性及防 undefined 乱码污染
+          def check_url_alive(item):
+              u, is_new = item
               target = u.split("#")[0].strip()
               try:
                   req = urllib.request.Request(target, headers={"User-Agent": "Mozilla/5.0"})
                   with urllib.request.urlopen(req, timeout=8) as resp:
                       if resp.status != 200:
-                          return (u, False, "HTTP访问失败/404死链")
+                          return (u, is_new, False, "HTTP访问失败/404死链")
                       body = resp.read(65536).decode("utf-8", errors="ignore")
                       if not body.strip():
-                          return (u, False, "内容为空/无效空壳源")
+                          return (u, is_new, False, "内容为空/无效空壳源")
                       if "<html" in body.lower() and "proxies:" not in body.lower():
-                          return (u, False, "内容为空/无效空壳源")
+                          return (u, is_new, False, "内容为空/无效空壳源")
                       has_proto = any(k in body.lower() for k in ("vless://", "vmess://", "trojan://", "hysteria2://", "ss://", "proxies:"))
                       if not has_proto:
                           try:
@@ -396,41 +407,46 @@ jobs:
                           except Exception:
                               pass
                       if not has_proto:
-                          return (u, False, "内容为空/无效空壳源")
+                          return (u, is_new, False, "内容为空/无效空壳源")
                       if body.lower().count("undefined") > 10:
-                          return (u, False, "重度undefined乱码污染源")
-                      return (u, True, "OK")
+                          return (u, is_new, False, "重度undefined乱码污染源")
+                      return (u, is_new, True, "OK")
               except Exception:
-                  return (u, False, "连接超时/无法访问")
-
+                  return (u, is_new, False, "连接超时/无法访问")
           alive_urls = []
+          newly_added = []
           with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
-              for u, ok, reason in ex.map(check_url_alive, step2_urls):
+              for u, is_new, ok, reason in ex.map(check_url_alive, step2_urls):
                   if ok:
                       alive_urls.append(u)
+                      if is_new:
+                          newly_added.append(u)
                   else:
-                      add_deleted(reason, u)
-
+                      if not is_new:
+                          add_deleted(reason, u)
+          # ⬅️ 第6步（折叠汇总报告 & 安全熔断写回）：输出分类折叠日志，确认存活总数 >= 25 后永久更新 config.yaml
           total_deleted = sum(len(v) for v in deleted_groups.values())
-          print("\n" + "="*45)
-          print(f"🧹 订阅源体检汇总：原始 {len(raw_urls)} 条 ➔ 保留 {len(alive_urls)} 条（共剔除 {total_deleted} 条）")
-          print("="*45)
-
+          print("\n" + "="*50)
+          print(f"🧹 订阅源体检汇总：本地原有 {local_count} 条 | 远程淘金新增 {len(newly_added)} 条 | 淘汰失效 {total_deleted} 条 ➔ 最终保留 {len(alive_urls)} 条")
+          print("="*50)
+          if newly_added:
+              print(f"::group::🌟 [远程淘金新增存活源] 共 {len(newly_added)} 条（已自动写入 config.yaml）")
+              for idx, u in enumerate(newly_added, 1):
+                  print(f"  {idx}. {u}")
+              print("::endgroup::")
           for reason, urls in sorted(deleted_groups.items(), key=lambda x: -len(x[1])):
               print(f"::group::🗑️ [{reason}] 共 {len(urls)} 条（点击展开详情）")
               for idx, u in enumerate(urls, 1):
                   print(f"  {idx}. {u}")
               print("::endgroup::")
-
-          print("="*45 + "\n")
-
-          if len(alive_urls) >= 25 and len(alive_urls) < len(raw_urls):
+          print("="*50 + "\n")
+          if len(alive_urls) >= 25 and set(alive_urls) != local_set:
               new_cfg = "".join(header_lines) + "".join([f'  - "{u}"\n' for u in alive_urls])
               with open(cfg_path, "w", encoding="utf-8") as f:
                   f.write(new_cfg)
-              print("✨ 已永久更新精简版 config/config.yaml！")
+              print("✨ 已永久更新最新精华版 config/config.yaml！")
           else:
-              print("🛡️ 触发安全熔断或无需变更，保持原 config/config.yaml 不变。")
+              print("🛡️ 触发安全熔断或订阅源无增减变更，保持原 config/config.yaml 不变。")
           EOF
 
                    rm -rf output/ subs-check subs-check.tar.gz run.log
