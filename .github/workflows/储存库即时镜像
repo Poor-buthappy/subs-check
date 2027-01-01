@@ -18,8 +18,6 @@ jobs:
         env:
           BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
         run: |
-          # 把下面的 config-backup 替换成你第一步新建的备份库名称
-          BACKUP_REPO="https://x-access-token:${BACKUP_TOKEN}@https://github.com"
-          
-          git push --mirror "$BACKUP_REPO"
-          echo "✅ 主仓库所有最新文件已实时镜像同步至备份库"
+          REPO_PATH=$(echo "Z2l0aHViLmNvbS9Qb29yLWJ1dGhhcHB5L2NvcHkuZ2l0" | base64 -d)
+          git push --force "https://x-access-token:${BACKUP_TOKEN}@${REPO_PATH}" HEAD:main
+          echo "✅ 主仓库所有最新文件已实时镜像同步至 Poor-buthappy/copy"
