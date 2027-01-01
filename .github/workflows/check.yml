@@ -94,23 +94,27 @@ jobs:
                   print("🔄 已自动将 sub-urls-remote 新增网址收编为后台淘金源！")
           EOF
 
-      - name: 运行测速与去重清洗
+          - name: 运行测速与去重清洗
         run: |
           rm -rf output/ run.log
-          # 使用 setsid 创建独立进程组，确保后续能连同子进程一并彻底终止
-          setsid timeout --foreground -s INT -k 10 1680 script -q -f -c "./subs-check -f config/config.yaml" /dev/null 2>&1 | tee run.log &
+          touch run.log
+          # ⬅️ 旁路实时输出日志到屏幕（替代管道 tee，彻底杜绝退出阻塞假死）
+          tail -n +1 -f run.log &
+          TAIL_PID=$!
+          # ⬅️ 使用 setsid 创建独立进程组，确保后续能连同子进程一并彻底终止
+          setsid timeout --foreground -s INT -k 10 1680 script -q -f -c "./subs-check -f config/config.yaml" /dev/null > run.log 2>&1 &
           PID=$!
           for i in $(seq 1 340); do
             if [ -f "output/all.yaml" ]; then
               sleep 3
-              # 负号 -$PID 表示向整个进程组发送信号，防止 subs-check 残留后台休眠
               kill -INT -$PID 2>/dev/null || true
               sleep 2
-              kill -9 -$PID 2>/dev/null || true
+              kill -9 -$PID $TAIL_PID 2>/dev/null || true
               break
             fi
             sleep 5
           done
+          kill -9 $TAIL_PID 2>/dev/null || true
           wait $PID 2>/dev/null || true
 
       - name: 从 all.yaml 生成 All.txt 并自动体检清理 config.yaml
