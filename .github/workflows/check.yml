@@ -8,7 +8,7 @@ on:
 
 permissions:
   contents: write
-
+  
 concurrency:
   group: subs-check-lock
   cancel-in-progress: true
