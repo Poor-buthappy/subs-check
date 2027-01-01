@@ -63,7 +63,7 @@ jobs:
       - name: 自动收编 sub-urls-remote 远程清单
         run: |
           python3 - << 'EOF'
-          import os, re
+          import os
           cfg_path = "config/config.yaml"
           if os.path.exists(cfg_path):
               with open(cfg_path, "r", encoding="utf-8") as f:
