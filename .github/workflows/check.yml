@@ -238,7 +238,7 @@ jobs:
                   return f"{m_gh.group(1)}/{m_gh.group(2)}/{m_gh.group(3)}/{m_gh.group(4)}".lower(), f"{m_gh.group(1)}/{m_gh.group(2)}".lower()
               return u_clean.lower(), ""
 
-                    def url_priority(u):
+          def url_priority(u):
               score = 0
               u_low = u.lower()
               # 1. 来源渠道优先级（越直连、越少中间商分数越低，优先保留）
