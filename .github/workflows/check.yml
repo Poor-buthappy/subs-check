@@ -72,122 +72,285 @@ jobs:
           done
           wait $PID 2>/dev/null || true
 
-      - name: 从 all.yaml 生成 All.txt 并提交更新
+      - name: 从 all.yaml 生成 All.txt 并自动体检清理 config.yaml
         if: always()
         run: |
           python3 - << 'EOF'
-          import yaml, json, base64, urllib.parse, os
+          import yaml, json, base64, urllib.parse, urllib.request, os, re
+          import concurrent.futures
 
-          if not os.path.exists("output/all.yaml"):
+          # ================= 1. 提取并清洗节点至 All.txt =================
+          if os.path.exists("output/all.yaml"):
+              with open("output/all.yaml", "r", encoding="utf-8", errors="ignore") as f:
+                  raw_text = f.read()
+              # 擦除乱码控制符（如 #x009f），防止 PyYAML 报错崩溃，100% 保留中文和 Emoji
+              clean_text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]', '', raw_text)
+              data = yaml.safe_load(clean_text) or {}
+              proxies = data.get("proxies", [])
+              lines = []
+
+              def is_invalid(val):
+                  s = str(val).strip().lower()
+                  return not s or s in ("none", "null", "undefined", "0") or "undefined" in s
+
+              for p in proxies:
+                  if not isinstance(p, dict):
+                      continue
+                  t = str(p.get("type", "")).lower()
+                  raw_name = str(p.get("name", "node"))
+                  server = str(p.get("server", "")).strip()
+                  port = str(p.get("port", "")).strip()
+
+                  if is_invalid(server) or is_invalid(port) or "undefined" in raw_name.lower():
+                      continue
+                  if server in ("127.0.0.1", "0.0.0.0", "localhost"):
+                      continue
+
+                  name = urllib.parse.quote(raw_name)
+
+                  if t == "vless":
+                      uuid = str(p.get("uuid", "")).strip()
+                      if is_invalid(uuid): continue
+                      net = p.get("network", "tcp")
+                      tls = "tls" if p.get("tls") else "none"
+                      if p.get("reality-opts"):
+                          tls = "reality"
+                      q = {"type": net, "security": tls}
+                      if p.get("servername"):
+                          q["sni"] = p["servername"]
+                      if net == "ws":
+                          ws = p.get("ws-opts", {})
+                          if ws.get("path"): q["path"] = ws["path"]
+                          if ws.get("headers", {}).get("Host"): q["host"] = ws["headers"]["Host"]
+                      elif net == "grpc":
+                          grpc = p.get("grpc-opts", {})
+                          if grpc.get("grpc-service-name"): q["serviceName"] = grpc["grpc-service-name"]
+                      if tls == "reality":
+                          ro = p.get("reality-opts", {})
+                          if ro.get("public-key"): q["pbk"] = ro["public-key"]
+                          if ro.get("short-id"): q["sid"] = ro["short-id"]
+                      if p.get("client-fingerprint"):
+                          q["fp"] = p["client-fingerprint"]
+                      if p.get("flow"):
+                          q["flow"] = p["flow"]
+                      query = urllib.parse.urlencode(q)
+                      lines.append(f"vless://{uuid}@{server}:{port}?{query}#{name}")
+
+                  elif t == "vmess":
+                      uuid = str(p.get("uuid", "")).strip()
+                      if is_invalid(uuid): continue
+                      net = p.get("network", "tcp")
+                      ws = p.get("ws-opts", {})
+                      vmess_obj = {
+                          "v": "2",
+                          "ps": raw_name,
+                          "add": server,
+                          "port": port,
+                          "id": uuid,
+                          "aid": str(p.get("alterId", 0)),
+                          "scy": str(p.get("cipher", "auto")),
+                          "net": net,
+                          "type": "none",
+                          "host": ws.get("headers", {}).get("Host", ""),
+                          "path": ws.get("path", ""),
+                          "tls": "tls" if p.get("tls") else "",
+                          "sni": p.get("servername", "")
+                      }
+                      b64 = base64.b64encode(json.dumps(vmess_obj, ensure_ascii=False).encode("utf-8")).decode("utf-8")
+                      lines.append(f"vmess://{b64}")
+
+                  elif t == "trojan":
+                      raw_pwd = str(p.get("password", "")).strip()
+                      if is_invalid(raw_pwd): continue
+                      pwd = urllib.parse.quote(raw_pwd)
+                      net = p.get("network", "tcp")
+                      q = {"type": net, "security": "tls"}
+                      if p.get("sni"): q["sni"] = p["sni"]
+                      if net == "ws":
+                          ws = p.get("ws-opts", {})
+                          if ws.get("path"): q["path"] = ws["path"]
+                          if ws.get("headers", {}).get("Host"): q["host"] = ws["headers"]["Host"]
+                      query = urllib.parse.urlencode(q)
+                      lines.append(f"trojan://{pwd}@{server}:{port}?{query}#{name}")
+
+                  elif t == "hysteria2":
+                      raw_pwd = str(p.get("password", "")).strip()
+                      if is_invalid(raw_pwd): continue
+                      pwd = urllib.parse.quote(raw_pwd)
+                      q = {}
+                      if p.get("sni"): q["sni"] = p["sni"]
+                      if p.get("obfs"):
+                          q["obfs"] = p["obfs"]
+                          if p.get("obfs-password"): q["obfs-password"] = p["obfs-password"]
+                      if p.get("skip-cert-verify"): q["insecure"] = "1"
+                      query = urllib.parse.urlencode(q)
+                      q_str = f"?{query}" if query else ""
+                      lines.append(f"hysteria2://{pwd}@{server}:{port}{q_str}#{name}")
+
+              lines = sorted(list(set(lines)), key=lambda x: x.split("://")[0])
+              with open("All.txt", "w", encoding="utf-8") as f:
+                  f.write("\n".join(lines) + ("\n" if lines else ""))
+              print(f"✅ 成功提取并生成 {len(lines)} 个有效节点到 All.txt")
+
+          # ================= 2. 5层自动化清洗并永久覆写 config/config.yaml =================
+          cfg_path = "config/config.yaml"
+          if not os.path.exists(cfg_path):
               exit(0)
 
-          with open("output/all.yaml", "r", encoding="utf-8") as f:
-              data = yaml.safe_load(f) or {}
+          with open(cfg_path, "r", encoding="utf-8") as f:
+              cfg_lines = f.readlines()
 
-          proxies = data.get("proxies", [])
-          lines = []
+          sub_start = -1
+          for idx, line in enumerate(cfg_lines):
+              if line.strip().startswith("sub-urls:"):
+                  sub_start = idx
+                  break
 
-          for p in proxies:
-              t = p.get("type", "").lower()
-              name = urllib.parse.quote(str(p.get("name", "node")))
-              server = p.get("server", "")
-              port = p.get("port", "")
-              if not server or not port or "undefined" in str(server):
+          if sub_start == -1:
+              exit(0)
+
+          header_lines = cfg_lines[:sub_start + 1]
+          raw_urls = []
+          for line in cfg_lines[sub_start + 1:]:
+              s = line.strip()
+              if not s or s.startswith("#"):
+                  if s.startswith("# - "):
+                      header_lines.append(line)
                   continue
+              if s.startswith("- "):
+                  url_val = s[2:].strip().strip('"').strip("'")
+                  if url_val:
+                      raw_urls.append(url_val)
 
-              if t == "vless":
-                  uuid = p.get("uuid", "")
-                  net = p.get("network", "tcp")
-                  tls = "tls" if p.get("tls") else "none"
-                  if p.get("reality-opts"):
-                      tls = "reality"
-                  q = {"type": net, "security": tls}
-                  if p.get("servername"):
-                      q["sni"] = p["servername"]
-                  if net == "ws":
-                      ws = p.get("ws-opts", {})
-                      if ws.get("path"): q["path"] = ws["path"]
-                      if ws.get("headers", {}).get("Host"): q["host"] = ws["headers"]["Host"]
-                  elif net == "grpc":
-                      grpc = p.get("grpc-opts", {})
-                      if grpc.get("grpc-service-name"): q["serviceName"] = grpc["grpc-service-name"]
-                  if tls == "reality":
-                      ro = p.get("reality-opts", {})
-                      if ro.get("public-key"): q["pbk"] = ro["public-key"]
-                      if ro.get("short-id"): q["sid"] = ro["short-id"]
-                  if p.get("client-fingerprint"):
-                      q["fp"] = p["client-fingerprint"]
-                  if p.get("flow"):
-                      q["flow"] = p["flow"]
-                  query = urllib.parse.urlencode(q)
-                  lines.append(f"vless://{uuid}@{server}:{port}?{query}#{name}")
+          def normalize_github(u):
+              u_clean = u.split("#")[0].strip()
+              u_clean = re.sub(r'^https?://(gh-proxy\.com|ghfast\.top|mirror\.ghproxy\.com)/+', '', u_clean)
+              if not u_clean.startswith("http"):
+                  u_clean = "https://" + u_clean
+              m_cdn = re.match(r'^https?://cdn\.jsdelivr\.net/gh/([^/]+)/([^@]+)@([^/]+)/(.+)$', u_clean)
+              if m_cdn:
+                  return f"{m_cdn.group(1)}/{m_cdn.group(2)}/{m_cdn.group(3)}/{m_cdn.group(4)}".lower(), f"{m_cdn.group(1)}/{m_cdn.group(2)}".lower()
+              m_raw = re.match(r'^https?://raw\.githubusercontent\.com/([^/]+)/([^/]+)/(?:refs/heads/)?([^/]+)/(.+)$', u_clean)
+              if m_raw:
+                  return f"{m_raw.group(1)}/{m_raw.group(2)}/{m_raw.group(3)}/{m_raw.group(4)}".lower(), f"{m_raw.group(1)}/{m_raw.group(2)}".lower()
+              m_gh = re.match(r'^https?://github\.com/([^/]+)/([^/]+)/raw/(?:refs/heads/)?([^/]+)/(.+)$', u_clean)
+              if m_gh:
+                  return f"{m_gh.group(1)}/{m_gh.group(2)}/{m_gh.group(3)}/{m_gh.group(4)}".lower(), f"{m_gh.group(1)}/{m_gh.group(2)}".lower()
+              return u_clean.lower(), ""
 
-              elif t == "vmess":
-                  net = p.get("network", "tcp")
-                  ws = p.get("ws-opts", {})
-                  vmess_obj = {
-                      "v": "2",
-                      "ps": str(p.get("name", "node")),
-                      "add": str(server),
-                      "port": str(port),
-                      "id": str(p.get("uuid", "")),
-                      "aid": str(p.get("alterId", 0)),
-                      "scy": str(p.get("cipher", "auto")),
-                      "net": net,
-                      "type": "none",
-                      "host": ws.get("headers", {}).get("Host", ""),
-                      "path": ws.get("path", ""),
-                      "tls": "tls" if p.get("tls") else "",
-                      "sni": p.get("servername", "")
-                  }
-                  b64 = base64.b64encode(json.dumps(vmess_obj, ensure_ascii=False).encode("utf-8")).decode("utf-8")
-                  lines.append(f"vmess://{b64}")
+          def url_priority(u):
+              score = 0
+              if "https://githubusercontent.com" in u: score -= 10
+              if "cdn.jsdelivr.net" in u or "gh-proxy" in u: score += 10
+              if "#" not in u: score -= 1
+              return score
 
-              elif t == "trojan":
-                  pwd = urllib.parse.quote(str(p.get("password", "")))
-                  net = p.get("network", "tcp")
-                  q = {"type": net, "security": "tls"}
-                  if p.get("sni"): q["sni"] = p["sni"]
-                  if net == "ws":
-                      ws = p.get("ws-opts", {})
-                      if ws.get("path"): q["path"] = ws["path"]
-                      if ws.get("headers", {}).get("Host"): q["host"] = ws["headers"]["Host"]
-                  query = urllib.parse.urlencode(q)
-                  lines.append(f"trojan://{pwd}@{server}:{port}?{query}#{name}")
+          sorted_urls = sorted(raw_urls, key=url_priority)
 
-              elif t == "hysteria2":
-                  pwd = urllib.parse.quote(str(p.get("password", "")))
-                  q = {}
-                  if p.get("sni"): q["sni"] = p["sni"]
-                  if p.get("obfs"):
-                      q["obfs"] = p["obfs"]
-                      if p.get("obfs-password"): q["obfs-password"] = p["obfs-password"]
-                  if p.get("skip-cert-verify"): q["insecure"] = "1"
-                  query = urllib.parse.urlencode(q)
-                  q_str = f"?{query}" if query else ""
-                  lines.append(f"hysteria2://{pwd}@{server}:{port}{q_str}#{name}")
+          # 第1步：去重同源路径 & 过滤过期时间戳快照
+          seen_canon = set()
+          step1_urls = []
+          repo_files = {}
 
-          lines.sort(key=lambda x: x.split("://")[0])
-          with open("All.txt", "w", encoding="utf-8") as f:
-              f.write("\n".join(lines) + ("\n" if lines else ""))
-          print(f"✅ 成功提取并生成 {len(lines)} 个有效节点到 All.txt")
+          for u in sorted_urls:
+              if re.search(r'/snapshots/|/\d{8}T\d{6}Z', u):
+                  continue
+              canon, repo = normalize_github(u)
+              if canon in seen_canon:
+                  continue
+              seen_canon.add(canon)
+              step1_urls.append((u, canon, repo))
+              if repo:
+                  repo_files.setdefault(repo, []).append(canon)
+
+          # 识别拥有全量总表的仓库
+          repos_with_master = set()
+          for repo, files in repo_files.items():
+              if len(files) >= 4:
+                  for f in files:
+                      fname = f.split("/")[-1]
+                      if re.match(r'^(all|mix|mixed|super|all_sub|all_configs|all_sources|all_valid_proxies|v2ray)(\.|_|$)', fname):
+                          repos_with_master.add(repo)
+                          break
+
+          # 第2步：同仓库编码副本去重 & 吸收拆分小包
+          step2_urls = []
+          seen_stem = set()
+          for u, canon, repo in step1_urls:
+              fname = canon.split("/")[-1]
+              if repo in repos_with_master:
+                  is_master = bool(re.match(r'^(all|mix|mixed|super|all_sub|all_configs|all_sources|all_valid_proxies|v2ray)(\.|_|$)', fname))
+                  is_split = bool(re.search(r'/(country|countries|regions|port|by_protocol|by-country|categories|category|split|configs/[a-z]{2}/|port_\d+)', canon))
+                  if not is_master and is_split:
+                      continue
+
+              stem = re.sub(r'(_base64|-base64|\.b64|_plain|-plain|\.meta\.yml|\.yaml|\.yml|\.txt)$', '', canon)
+              stem = stem.replace('/base64/', '/').replace('/normal/', '/')
+              if repo and stem in seen_stem:
+                  continue
+              seen_stem.add(stem)
+              step2_urls.append(u)
+
+          # 第3步：并发HTTP探活与内容有效性体检（淘汰404/空壳/undefined污染源）
+          def check_url_alive(u):
+              target = u.split("#")[0].strip()
+              try:
+                  req = urllib.request.Request(target, headers={"User-Agent": "Mozilla/5.0"})
+                  with urllib.request.urlopen(req, timeout=8) as resp:
+                      if resp.status != 200:
+                          return None
+                      body = resp.read(65536).decode("utf-8", errors="ignore")
+                      if not body.strip():
+                          return None
+                      if "<html" in body.lower() and "proxies:" not in body.lower():
+                          return None
+                      has_proto = any(k in body.lower() for k in ("vless://", "vmess://", "trojan://", "hysteria2://", "ss://", "proxies:"))
+                      if not has_proto:
+                          try:
+                              b64_sample = re.sub(r'\s+', '', body)[:512]
+                              b64_sample += "=" * ((4 - len(b64_sample) % 4) % 4)
+                              decoded = base64.b64decode(b64_sample).decode("utf-8", errors="ignore").lower()
+                              has_proto = any(k in decoded for k in ("vless://", "vmess://", "trojan://", "hysteria2://", "ss://"))
+                          except Exception:
+                              pass
+                      if not has_proto:
+                          return None
+                      if body.lower().count("undefined") > 10:
+                          return None
+                      return u
+              except Exception:
+                  return None
+
+          alive_urls = []
+          with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
+              for res in ex.map(check_url_alive, step2_urls):
+                  if res:
+                      alive_urls.append(res)
+
+          print(f"🧹 订阅源体检报告：原始 {len(raw_urls)} 条 -> 去重合并 {len(step2_urls)} 条 -> 探活有效 {len(alive_urls)} 条")
+
+          if len(alive_urls) >= 25 and len(alive_urls) < len(raw_urls):
+              new_cfg = "".join(header_lines) + "".join([f'  - "{u}"\n' for u in alive_urls])
+              with open(cfg_path, "w", encoding="utf-8") as f:
+                  f.write(new_cfg)
+              print(f"✨ 已自动更新精简版 config/config.yaml，共剔除 {len(raw_urls) - len(alive_urls)} 条冗余或失效链接！")
+          else:
+              print("🛡️ 触发安全熔断或无需变更，保持原 config/config.yaml 不变。")
           EOF
 
           rm -rf output/ subs-check subs-check.tar.gz
-          if [ -s "All.txt" ]; then
-            git config --local user.email "action@github.com"
-            git config --local user.name "GitHub Action"
-            git add -f All.txt
-            if ! git diff --quiet || ! git diff --staged --quiet; then
-              if git log -1 --pretty=%B | grep -q "chore: 自动更新清洗后的订阅节点"; then
-                git commit --amend -m "chore: 自动更新清洗后的订阅节点"
-                git push --force
-              else
-                git commit -m "chore: 自动更新清洗后的订阅节点"
-                git push
-              fi
-              PURGE_HOST="https://$(echo purge).jsdelivr.net"
-              PURGE_PATH="/gh/Poor-buthappy/subscheck@refs/heads/main/All.txt"
-              curl -s "${PURGE_HOST}${PURGE_PATH}" || true
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add -f All.txt config/config.yaml
+          if ! git diff --quiet || ! git diff --staged --quiet; then
+            if git log -1 --pretty=%B | grep -q "chore: 自动更新清洗后的订阅节点"; then
+              git commit --amend -m "chore: 自动更新清洗后的订阅节点"
+              git push --force
+            else
+              git commit -m "chore: 自动更新清洗后的订阅节点"
+              git push
             fi
+            PURGE_HOST="https://$(echo purge).jsdelivr.net"
+            PURGE_PATH="/gh/Poor-buthappy/subscheck@main/All.txt"
+            curl -s "${PURGE_HOST}${PURGE_PATH}" || true
           fi
