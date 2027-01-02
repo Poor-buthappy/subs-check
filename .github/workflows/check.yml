@@ -493,11 +493,13 @@ jobs:
               print("🛡️ 触发安全熔断或订阅源无增减变更，保持原 config/config.yaml 不变。")
           EOF
 
-                   rm -rf output/ subs-check subs-check.tar.gz run.log
+          # ⬅️ 清理运行时产生的临时测速目录、二进制程序与日志文件，保持仓库整洁
+          rm -rf output/ subs-check subs-check.tar.gz run.log
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
           git add -f All.txt config/config.yaml
           if ! git diff --quiet || ! git diff --staged --quiet; then
+            # ⬅️ 折叠提交历史：若上一条也是自动更新提交，则直接覆盖（amend），防止仓库体积无限膨胀
             if git log -1 --pretty=%B | grep -q "chore: 自动更新清洗后的订阅节点"; then
               git commit --amend -m "chore: 自动更新清洗后的订阅节点"
               git push --force
@@ -505,10 +507,18 @@ jobs:
               git commit -m "chore: 自动更新清洗后的订阅节点"
               git push
             fi
+
+            # ⬅️ 目的：破除 jsDelivr CDN 的默认缓存滞后，确保客户端直连拉取时能同步到最新文件
+            # ⬅️ 流程：先缓冲 15 秒等待 GitHub 源站完成文件同步，再向 jsDelivr 发送 Purge 清缓存指令
+            # ⬅️ 规范：Purge 仅对标准分支别名（@分支名，通常由文件预览页地址转换）有效(比如预览页网址)；
+            #          若链接中夹杂具体版本号、Commit 哈希或 refs/heads/ 等非标准路径，会被 CDN 视为静态快照而无法刷新（比如最新的raw地址）
+            sleep 15
             PURGE_HOST="https://$(echo purge).jsdelivr.net"
             PURGE_PATH="/gh/Poor-buthappy/subscheck@main/All.txt"
+            echo "🔄 正在强制刷新 jsDelivr CDN 缓存..."
             curl -s "${PURGE_HOST}${PURGE_PATH}" || true
 
+            # ⬅️ 跨库镜像备份：将最新清洗结果强制同步至备用仓库，防止单库异常导致数据丢失
             DOMAIN="github"".com"
             git config --local --unset-all "http.https://${DOMAIN}/.extraheader" || true
             git push --force "https://x-access-token:${{ secrets.COPY_TOKEN }}@${DOMAIN}/Poor-buthappy/copy.git" HEAD:main || true
