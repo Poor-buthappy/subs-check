@@ -362,6 +362,9 @@ sub-urls-stats: false
 # 2) YAML/JSON：字符串数组 ["https://...", "https://..."]
 # 支持时间占位符与 github-proxy，例如包含 {Ymd}、{Y}-{m}-{d}
 # 支持mihomo proxy-providers格式
+# ⬅️ 【极简贴网址指南 - 远程聚合大清单】
+# ⬅️ 无需手写 remote-harvest 或任何格式，直接在下方另起一行粘贴裸网址（https://...）即可！
+# ⬅️ 运行时脚本会自动将其转为 "# remote-harvest:" 休眠收编，后台淘金并仅把活源写入 sub-urls。
 sub-urls-remote:
   # - "https://example.com/sub-list.txt"
   # - "https://example.com/sub-list.yaml"
@@ -376,6 +379,9 @@ sub-urls-remote:
 # 如果用户想区分节点来源，可在订阅链接结尾加上 #备注 ，备注字段会自动加到节点命名结尾
 # 支持日期占位符，例如包含 {Ymd}、{ymd}、{y-m-d}、{y_m_d} 指定日期格式 “20060102”...
 # {mm}/{dd} 指定日期格式 "01/02"，{m}/{d} 指定日期格式 "1/2"
+# ⬅️ 【极简贴网址指南 - 单条订阅源】
+# ⬅️ 无需正则替换、无需加 `- ""` 或缩进！直接把复制的一堆裸网址（每行一条 https://...）粘贴到下方列表中即可。
+# ⬅️ 运行时脚本会自动帮你格式化为标准 `  - "https://..."` 并完成体检去重。
 sub-urls:
   # - "https://example.com/sub.txt"
   # - "https://example.com/sub2.txt"
