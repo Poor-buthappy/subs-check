@@ -150,7 +150,7 @@ if True:
                   if url_val:
                       raw_urls.append(url_val)
           local_count = len(raw_urls)
-          # ⬅️ 第1步（后台淘金）：拉取休眠远程大清单，提取潜在新源加入候选池（绝不直接给主程序测速）
+          # ⬅️ 第1步（后台淘金）：拉取休眠远程大清单（支持明文与 Base64 加密清单），提取潜在新源加入候选池（绝不直接给主程序测速）
           harvested_raw = []
           for r_url in remote_harvest_urls:
               try:
@@ -158,6 +158,15 @@ if True:
                   with urllib.request.urlopen(req, timeout=10) as resp:
                       if resp.status == 200:
                           r_text = resp.read().decode("utf-8", errors="ignore")
+                          # ⬅️ 若原文未直接暴露 http 链接，自动尝试整段对齐 Base64 解码后再挖掘
+                          if "http://" not in r_text.lower() and "https://" not in r_text.lower():
+                              try:
+                                  b64_r = re.sub(r'\s+', '', r_text.lstrip('\ufeff'))[:131072]
+                                  b64_r = b64_r[:len(b64_r) - (len(b64_r) % 4)]
+                                  if len(b64_r) >= 16:
+                                      r_text = base64.urlsafe_b64decode(b64_r).decode("utf-8", errors="ignore")
+                              except Exception:
+                                  pass
                           for m in re.finditer(r'https?://[^\s"\'<>]+', r_text):
                               cand = m.group(0).rstrip('":,;')
                               if cand != r_url:
@@ -265,11 +274,13 @@ if True:
                   continue
               seen_stem.add(stem)
               step2_urls.append((u, is_new))
-          # ⬅️ 第5步（20线程并发探活 + 通用套娃剥壳淘金）：验证直接节点源；若遇到任何配置模板/嵌套壳子，榨取其内部真实订阅网址（绝不提明文单节点与规则集）后丢弃壳子本身
+          # ⬅️ 第5步（20线程并发探活 + 通用套娃剥壳淘金 + 严格验收降级养鱼）：验证直接节点源；若遇到配置模板或加密聚合清单，
+          # ⬅️       榨取其内部真实订阅网址（支持行首裸链接/YAML/键值对，绝不提明文单节点与规则集）进行二次探活，
+          # ⬅️       仅当贡献了至少1条我原本没有的全新活订阅时，才将外层壳子降级移入 sub-urls-remote 休眠养鱼，否则直接淘汰
           def extract_nested_subs(text):
               subs = []
-              # 只提取 http/https 订阅链接，天然免疫 vless:// vmess:// 等单条明文节点
-              for m in re.finditer(r'(?:url["\']?\s*[:=]\s*["\']?|^\s*-\s*["\']?)(https?://[^\s"\'<>#]+)', text, re.M):
+              # 只提取 http/https 订阅链接（兼容行首裸链接、- http 及 url: http），天然免疫 vless:// vmess:// 等单条明文节点
+              for m in re.finditer(r'(?:url["\']?\s*[:=]\s*["\']?|^\s*(?:-\s*)?["\']?)(https?://[^\s"\'<>#]+)', text, re.M):
                   s_url = m.group(1).strip().rstrip('",;\')')
                   low = s_url.lower()
                   # 过滤规则集、地理库、二进制、网页主页及失效转换接口
@@ -287,45 +298,53 @@ if True:
                   req = urllib.request.Request(target, headers={"User-Agent": "Mozilla/5.0"})
                   with urllib.request.urlopen(req, timeout=8) as resp:
                       if resp.status != 200:
-                          return (u, is_new, False, "HTTP访问失败/404死链", [])
+                          return (u, is_new, False, "HTTP访问失败/404死链", [], False)
                       body = resp.read(65536).decode("utf-8", errors="ignore")
                       b_low = body.lower()
                       if not body.strip() or ("<html" in b_low and "\nproxies:" not in b_low):
-                          return (u, is_new, False, "内容为空/无效空壳源", [])
-                      # ⬅️ 识别任何客户端配置模板（Mihomo/Clash/Sing-box）：榨取内部真实订阅网址后淘汰模板本身
+                          return (u, is_new, False, "内容为空/无效空壳源", [], False)
+                      # ⬅️ 识别任何客户端配置模板（Mihomo/Clash/Sing-box）：榨取内部真实订阅网址，若有全新活源则原壳降级入 remote
                       is_template = (("proxy-groups:" in b_low or "rule-providers:" in b_low) and not re.search(r'(?m)^proxies:\s*$', b_low)) or ('"outbounds"' in b_low and '"route"' in b_low)
                       if is_template:
-                          return (u, is_new, False, "客户端配置模板(已榨取内部订阅)", extract_nested_subs(body))
+                          return (u, is_new, False, "客户端配置模板(已剥壳并验收降级)", extract_nested_subs(body), True)
                       has_proto = any(k in b_low for k in ("vless://", "vmess://", "trojan://", "hysteria2://", "ss://", "proxies:"))
+                      decoded_text = ""
                       if not has_proto:
-              # ⬅️ 整段4字节边界对齐解码 Base64（兼容标准与 URL-Safe 变体，防止大体积 Base64 节点包被截断误删）
-              try:
-                  b64_clean = re.sub(r'\s+', '', body.lstrip('\ufeff'))[:65536]
-                  b64_clean = b64_clean[:len(b64_clean) - (len(b64_clean) % 4)]
-                  if len(b64_clean) >= 16:
-                      decoded = base64.urlsafe_b64decode(b64_clean).decode("utf-8", errors="ignore").lower()
-                      has_proto = any(k in decoded for k in ("vless://", "vmess://", "trojan://", "hysteria2://", "ss://"))
-              except Exception:
-                  pass
+                          # ⬅️ 整段4字节边界对齐解码 Base64（兼容标准与 URL-Safe 变体，防止大体积 Base64 节点包被截断误删）
+                          try:
+                              b64_clean = re.sub(r'\s+', '', body.lstrip('\ufeff'))[:65536]
+                              b64_clean = b64_clean[:len(b64_clean) - (len(b64_clean) % 4)]
+                              if len(b64_clean) >= 16:
+                                  decoded_text = base64.urlsafe_b64decode(b64_clean).decode("utf-8", errors="ignore")
+                                  has_proto = any(k in decoded_text.lower() for k in ("vless://", "vmess://", "trojan://", "hysteria2://", "ss://"))
+                          except Exception:
+                              pass
                       if not has_proto:
-                          # ⬅️ 既无直接节点也非Base64，尝试按嵌套聚合清单榨取内部真实订阅后丢弃原壳
-                          nested = extract_nested_subs(body)
+                          # ⬅️ 既无直接节点也非Base64节点包：同时扫描原文与解码明文榨取内部订阅，若挖出全新活源则原壳降级入 remote，否则直接删除
+                          nested = extract_nested_subs(body + "\n" + decoded_text)
                           if nested:
-                              return (u, is_new, False, "未知嵌套清单(已榨取内部订阅)", nested)
-                          return (u, is_new, False, "内容为空/无效空壳源", [])
+                              tag = "Base64加密订阅清单(已剥壳并验收降级)" if decoded_text else "未知嵌套清单(已剥壳并验收降级)"
+                              return (u, is_new, False, tag, nested, True)
+                          return (u, is_new, False, "内容为空/无效空壳源", [], False)
                       if b_low.count("undefined") > 10:
-                          return (u, is_new, False, "重度undefined乱码污染源", [])
-                      return (u, is_new, True, "OK", [])
+                          return (u, is_new, False, "重度undefined乱码污染源", [], False)
+                      return (u, is_new, True, "OK", [], False)
               except Exception:
-                  return (u, is_new, False, "连接超时/无法访问", [])
+                  return (u, is_new, False, "连接超时/无法访问", [], False)
+
+          # ⬅️ 【自定义控制面板】按需修改下方参数即可，无需改动后续逻辑
+          ENABLE_ZOMBIE_CLEAN = True   # ⬅️ 是否开启长期停更僵尸源自动清理（True=开启，False=关闭）
+          MAX_DEAD_STREAK = 14         # ⬅️ 连续多少次测速为 0 活节点后判定为僵尸源并永久淘汰（默认15次）
+          DEMOTE_REQUIRE_NEW = True    # ⬅️ 剥壳降级严格模式（True=仅挖出全新活源才降级养鱼；False=只要有活源即降级）
 
           alive_urls = []
           newly_added = []
-          extracted_from_templates = []
+          # ⬅️ 建立【外层壳子 ➔ 内部剥出网址列表】映射表，等待二次探活验收战果
+          shell_to_subs = {}
           with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
-              for u, is_new, ok, reason, sub_links in ex.map(check_url_alive, step2_urls):
-                  if sub_links:
-                      extracted_from_templates.extend(sub_links)
+              for u, is_new, ok, reason, sub_links, should_demote in ex.map(check_url_alive, step2_urls):
+                  if should_demote and sub_links:
+                      shell_to_subs[u] = sub_links
                   if ok:
                       alive_urls.append(u)
                       if is_new:
@@ -335,19 +354,62 @@ if True:
                           add_deleted(reason, u)
 
           # ⬅️ 对所有榨取出的嵌套订阅进行去重与二次并发探活（仅合格的真实节点订阅源才允许写入 config.yaml）
-          if extracted_from_templates:
+          demote_to_remote = []
+          if shell_to_subs:
               existing_canons = {normalize_github(x)[0] for x in alive_urls}
-              extra_cands = []
-              for su in dict.fromkeys(extracted_from_templates):
-                  if normalize_github(su)[0] not in existing_canons:
-                      extra_cands.append((su, True))
+              all_extracted = list(dict.fromkeys(su for subs in shell_to_subs.values() for su in subs))
+              extra_cands = [(su, True) for su in all_extracted if normalize_github(su)[0] not in existing_canons]
+              alive_sub_canons = set()
+              brand_new_alive_canons = set()
               if extra_cands:
                   with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
-                      for u, is_new, ok, reason, _ in ex.map(check_url_alive, extra_cands):
-                          if ok and normalize_github(u)[0] not in existing_canons:
-                              existing_canons.add(normalize_github(u)[0])
-                              alive_urls.append(u)
-                              newly_added.append(u)
+                      for u, is_new, ok, reason, _, _ in ex.map(check_url_alive, extra_cands):
+                          if ok:
+                              c = normalize_github(u)[0]
+                              alive_sub_canons.add(c)
+                              if c not in existing_canons:
+                                  existing_canons.add(c)
+                                  brand_new_alive_canons.add(c)
+                                  alive_urls.append(u)
+                                  newly_added.append(u)
+              # ⬅️ 按自定义严格模式验收壳子：决定是降级移入 sub-urls-remote 休眠养鱼，还是直接淘汰
+              target_pool = brand_new_alive_canons if DEMOTE_REQUIRE_NEW else (alive_sub_canons | existing_canons)
+              for shell_url, subs in shell_to_subs.items():
+                  if any(normalize_github(su)[0] in target_pool for su in subs):
+                      demote_to_remote.append(shell_url)
+
+          # ⬅️ 僵尸源追踪淘汰：连续达到 MAX_DEAD_STREAK 次测速均为 0 活节点的停更老源自动清理
+          streak_file = "scripts/dead_streak.json"
+          dead_streaks = {}
+          if os.path.exists(streak_file):
+              try:
+                  with open(streak_file, "r", encoding="utf-8") as sf:
+                      dead_streaks = json.load(sf) or {}
+              except Exception:
+                  dead_streaks = {}
+          if ENABLE_ZOMBIE_CLEAN and os.path.exists("run.log") and len(alive_urls) > 0:
+              active_sources = set()
+              for m in re.finditer(r'(?:节点数量|有效节点|可用节点|成功解析)[^\n]*?(https?://[^\s"\'<>]+)', log_content):
+                  active_sources.add(normalize_github(m.group(1).rstrip('":,;'))[0])
+              if active_sources:
+                  filtered_alive = []
+                  for u in alive_urls:
+                      c = normalize_github(u)[0]
+                      if c in active_sources or u in newly_added:
+                          dead_streaks[c] = 0
+                          filtered_alive.append(u)
+                      else:
+                          dead_streaks[c] = dead_streaks.get(c, 0) + 1
+                          if dead_streaks[c] >= MAX_DEAD_STREAK:
+                              add_deleted(f"长期停更僵尸源(连续{MAX_DEAD_STREAK}次0活节点)", u)
+                              dead_streaks.pop(c, None)
+                          else:
+                              filtered_alive.append(u)
+                  alive_urls = filtered_alive
+                  valid_canons = {normalize_github(x)[0] for x in alive_urls}
+                  dead_streaks = {k: v for k, v in dead_streaks.items() if k in valid_canons and v > 0}
+                  with open(streak_file, "w", encoding="utf-8") as sf:
+                      json.dump(dead_streaks, sf, ensure_ascii=False, indent=2)
           # ⬅️ 第6步（折叠汇总报告 & 安全熔断写回）：输出分类折叠日志，确认存活总数 >= 25 后永久更新 config.yaml
           total_deleted = sum(len(v) for v in deleted_groups.values())
           print("\n" + "="*50)
