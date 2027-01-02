@@ -420,13 +420,15 @@ jobs:
                           return (u, is_new, False, "客户端配置模板(已榨取内部订阅)", extract_nested_subs(body))
                       has_proto = any(k in b_low for k in ("vless://", "vmess://", "trojan://", "hysteria2://", "ss://", "proxies:"))
                       if not has_proto:
-                          try:
-                              b64_sample = re.sub(r'\s+', '', body)[:512]
-                              b64_sample += "=" * ((4 - len(b64_sample) % 4) % 4)
-                              decoded = base64.b64decode(b64_sample).decode("utf-8", errors="ignore").lower()
-                              has_proto = any(k in decoded for k in ("vless://", "vmess://", "trojan://", "hysteria2://", "ss://"))
-                          except Exception:
-                              pass
+              # ⬅️ 整段4字节边界对齐解码 Base64（兼容标准与 URL-Safe 变体，防止大体积 Base64 节点包被截断误删）
+              try:
+                  b64_clean = re.sub(r'\s+', '', body.lstrip('\ufeff'))[:65536]
+                  b64_clean = b64_clean[:len(b64_clean) - (len(b64_clean) % 4)]
+                  if len(b64_clean) >= 16:
+                      decoded = base64.urlsafe_b64decode(b64_clean).decode("utf-8", errors="ignore").lower()
+                      has_proto = any(k in decoded for k in ("vless://", "vmess://", "trojan://", "hysteria2://", "ss://"))
+              except Exception:
+                  pass
                       if not has_proto:
                           # ⬅️ 既无直接节点也非Base64，尝试按嵌套聚合清单榨取内部真实订阅后丢弃原壳
                           nested = extract_nested_subs(body)
