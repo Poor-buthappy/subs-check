@@ -134,6 +134,8 @@ jobs:
       - name: 从 all.yaml 生成 All.txt 并自动体检清理 config.yaml
         if: always()
         run: |
+          pip install -q autopep8
+          autopep8 --in-place --aggressive --aggressive scripts/process.py
           python3 scripts/process.py
 
           # ⬅️ 清理运行时产生的临时测速目录、二进制程序与日志文件，保持仓库整洁
