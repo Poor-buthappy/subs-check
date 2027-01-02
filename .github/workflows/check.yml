@@ -57,41 +57,55 @@ jobs:
           tar -xzf subs-check.tar.gz subs-check
           chmod +x subs-check
 
-      # ⬅️ 目的：支持你直接按原版格式粘贴远程清单，无需手改任何暗号
-      # ⬅️ 流程：测速前自动给新网址加 "# remote-harvest:" 休眠，瞒过主程序防拉取死链
-      # ⬅️ 效果：永久保留清单原址，并交由后续 Python 脚本后台淘金，只把活源写入 sub-urls
-      - name: 自动收编 sub-urls-remote 远程清单
+      # ⬅️ 目的：彻底告别正则替换工具，支持在 config.yaml 中直接粘贴原始裸网址
+      # ⬅️ 流程：1. 扫描 sub-urls-remote 远程清单下新贴的裸网址（或 - "http..."），自动加上 "# remote-harvest:" 休眠收编，
+      #             瞒过主程序防拉取死链，交由后续 Python 脚本后台淘金并把活源写入 sub-urls；
+      #         2. 扫描 sub-urls 下新贴的裸网址（无论是否带引号或空格），自动补齐标准的 `  - "https://..."` 列表格式。
+      # ⬅️ 效果：以后只需直接复制粘贴纯网址，无需任何手动格式化或正则替换
+      - name: 自动补全 sub-urls 清单内新增网址格式 & 自动收编 sub-urls-remote 内清单至后台淘金，筛选出新订阅后并写入 sub-urls
         run: |
           python3 - << 'EOF'
-          import os
+          import os, re
           cfg_path = "config/config.yaml"
           if os.path.exists(cfg_path):
               with open(cfg_path, "r", encoding="utf-8") as f:
                   lines = f.readlines()
-              in_remote = False
+              section = None
               changed = False
               new_lines = []
               for line in lines:
                   s = line.strip()
                   if s.startswith("sub-urls-remote:"):
-                      in_remote = True
+                      section = "remote"
                       new_lines.append(line)
                       continue
-                  # ⬅️ 遇到下一个顶级配置项（不以空格或#开头）时退出 remote 区块
-                  if in_remote and line and not line.startswith((" ", "\t", "#")):
-                      in_remote = False
-                  # ⬅️ 新贴的 - "http..." 自动转为休眠淘金格式并保留原位
-                  if in_remote and s.startswith("- "):
-                      url_val = s[2:].strip().strip('"').strip("'")
-                      if url_val.startswith("http"):
-                          new_lines.append(f"  # remote-harvest: {url_val}\n")
+                  elif s.startswith("sub-urls:"):
+                      section = "local"
+                      new_lines.append(line)
+                      continue
+                  # ⬅️ 遇到下一个顶级配置项（不以空格、# 或 http 开头）时退出当前区块
+                  if section and line and not line.startswith((" ", "\t", "#", "http://", "https://")):
+                      section = None
+
+                  if section == "remote":
+                      # ⬅️ 兼容直接贴裸网址或贴 "- http..."，自动转为休眠淘金格式并永久保留原位
+                      m = re.match(r'^(?:-\s*)?["\']?(https?://\S+?)["\']?$', s)
+                      if m:
+                          new_lines.append(f"  # remote-harvest: {m.group(1)}\n")
+                          changed = True
+                          continue
+                  elif section == "local":
+                      # ⬅️ 识别直接粘贴的裸网址（未带 "- " 前缀），自动补齐标准 YAML 列表格式
+                      if re.match(r'^["\']?https?://\S+["\']?$', s):
+                          url_val = s.strip('"').strip("'")
+                          new_lines.append(f'  - "{url_val}"\n')
                           changed = True
                           continue
                   new_lines.append(line)
               if changed:
                   with open(cfg_path, "w", encoding="utf-8") as f:
                       f.write("".join(new_lines))
-                  print("🔄 已自动将 sub-urls-remote 新增网址收编为后台淘金源！")
+                  print("🔄 已自动格式化 config.yaml 中的新增订阅网址！")
           EOF
 
       - name: 运行测速与去重清洗
