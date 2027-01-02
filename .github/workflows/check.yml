@@ -142,7 +142,7 @@ jobs:
           rm -rf output/ subs-check subs-check.tar.gz run.log
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add -f All.txt config/config.yaml
+          git add -f All.txt config/config.yaml && ([ -f scripts/dead_streak.json ] && git add -f scripts/dead_streak.json || true)
           if ! git diff --quiet || ! git diff --staged --quiet; then
             # ⬅️ 折叠提交历史：若上一条也是自动更新提交，则直接覆盖（amend），防止仓库体积无限膨胀
             if git log -1 --pretty=%B | grep -q "chore: 自动更新清洗后的订阅节点"; then
