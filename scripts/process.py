@@ -1,4 +1,12 @@
 if True:
+          # ==============================================================================
+          # 🎛️ 【用户自定义控制面板】只需修改下方参数即可，无需改动后续任何代码逻辑
+          # ==============================================================================
+          ENABLE_ZOMBIE_CLEAN = True   # ⬅️ 长期停更僵尸源自动清理总开关（True=开启，False=关闭）
+          MAX_DEAD_STREAK = 14         # ⬅️ 连续多少次测速为 0 活节点后判定为僵尸源并永久淘汰（黄金推荐：14次 ≈ 3.5天）
+          DEMOTE_REQUIRE_NEW = True    # ⬅️ 剥壳降级严格模式（True=仅挖出我库里没有的全新活源才降级养鱼；False=只要有活源即降级）
+          # ==============================================================================
+
           import yaml, json, base64, urllib.parse, urllib.request, os, re
           import concurrent.futures
 
@@ -331,11 +339,6 @@ if True:
                       return (u, is_new, True, "OK", [], False)
               except Exception:
                   return (u, is_new, False, "连接超时/无法访问", [], False)
-
-          # ⬅️ 【自定义控制面板】按需修改下方参数即可，无需改动后续逻辑
-          ENABLE_ZOMBIE_CLEAN = True   # ⬅️ 是否开启长期停更僵尸源自动清理（True=开启，False=关闭）
-          MAX_DEAD_STREAK = 14         # ⬅️ 连续多少次测速为 0 活节点后判定为僵尸源并永久淘汰（默认15次）
-          DEMOTE_REQUIRE_NEW = True    # ⬅️ 剥壳降级严格模式（True=仅挖出全新活源才降级养鱼；False=只要有活源即降级）
 
           alive_urls = []
           newly_added = []
