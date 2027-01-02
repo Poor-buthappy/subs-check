@@ -426,7 +426,25 @@ if True:
                   print(f"  {idx}. {u}")
               print("::endgroup::")
           print("="*50 + "\n")
-          if len(alive_urls) >= 25 and set(alive_urls) != local_set:
+          # ⬅️ 过滤出尚未存在于 sub-urls-remote 中的新降级壳子，防止重复写入
+          existing_remote_set = set(remote_harvest_urls)
+          new_demoted = [u for u in dict.fromkeys(demote_to_remote) if u not in existing_remote_set]
+
+          if len(alive_urls) >= 25 and (set(alive_urls) != local_set or new_demoted):
+              if new_demoted:
+                  updated_header = []
+                  inserted = False
+                  for h_line in header_lines:
+                      updated_header.append(h_line)
+                      # ⬅️ 精准定位 sub-urls-remote: 下方，自动追加 "# remote-harvest:" 休眠养鱼
+                      if not inserted and h_line.strip().startswith("sub-urls-remote:"):
+                          for d_url in new_demoted:
+                              updated_header.append(f"  # remote-harvest: {d_url}\n")
+                          inserted = True
+                  if inserted:
+                      header_lines = updated_header
+                      print(f"🐟 已将 {len(new_demoted)} 个挖出全新活源的聚合原壳自动降级移入 sub-urls-remote 休眠养鱼！")
+
               new_cfg = "".join(header_lines) + "".join([f'  - "{u}"\n' for u in alive_urls])
               with open(cfg_path, "w", encoding="utf-8") as f:
                   f.write(new_cfg)
